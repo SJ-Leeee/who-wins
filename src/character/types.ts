@@ -57,5 +57,7 @@ export interface Character {
   hair?: { style: HairStyle; color: string };
   /** 프리셋용: 얼굴을 만들 정면 사진 주소 */
   photo?: string;
+  /** 목록에 보여줄 작은 얼굴 그림 (data URL) */
+  thumb?: string;
   custom?: boolean;
 }

@@ -154,7 +154,8 @@ export function fuseViews(views: ViewFit[]): Float32Array {
     const b = [0, 0, 0];
     for (let k = 0; k < views.length; k++) {
       const d = views[k].dir;
-      const w = 0.05 + vis[k][i] * vis[k][i];
+      // 옆얼굴 사진에서 코끝은 법선이 카메라를 등지지만 윤곽으로 또렷이 보인다. 그래서 안 보이는 쪽도 가중치를 꽤 남긴다
+      const w = 0.25 + 0.75 * vis[k][i];
       const p = [views[k].pos[i * 3], views[k].pos[i * 3 + 1], views[k].pos[i * 3 + 2]];
       for (let r = 0; r < 3; r++) {
         for (let c = 0; c < 3; c++) {

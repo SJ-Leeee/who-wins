@@ -10,6 +10,7 @@ export const WORLD_HEIGHT = 2.6;
 /** 머리를 실제 비율보다 키운다 (얼굴이 캐릭터의 전부라 멀리서도 알아보게) */
 const HEAD_SCALE = 1.32;
 const DEFAULT_SKIN = '#c9a184';
+const BODY_GLOW = 0.2;
 
 /** 몸무게·키 → 몸 폭 배율 (BMI 18 ≈ 0.92, 22 ≈ 0.98, 31 ≈ 1.13) */
 export function girthOf(heightCm: number, weightKg: number): number {
@@ -37,8 +38,9 @@ export interface Avatar {
   head: THREE.Bone;
   neck: THREE.Bone;
   spine: THREE.Bone;
-  /** 맞았을 때 번쩍이게 할 몸 재질 */
   bodyMats: THREE.MeshPhongMaterial[];
+  /** 맞았을 때 몸이 붉게 번쩍인다 */
+  flash(on: boolean): void;
   bone(name: string): THREE.Bone;
   /** 팔 길이 적용. 애니메이션이 뼈 크기를 덮어쓰므로 매 프레임 mixer.update 뒤에 부른다 */
   applyProportions(): void;
@@ -65,6 +67,8 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
       const c = (m as THREE.MeshPhongMaterial).clone();
       // 관절 부분은 살짝 어둡게 해서 몸의 마디가 읽히게 한다
       c.color.copy(skin).multiplyScalar(c.name.toLowerCase().includes('joint') ? 0.82 : 1);
+      // 얼굴 텍스처를 은은하게 밝히는 만큼 몸도 밝힌다 (어두운 경기장에서 얼굴만 떠 보이지 않게)
+      c.emissive.copy(c.color).multiplyScalar(BODY_GLOW);
       c.shininess = 12;
       c.specular?.set(0x1a1a1a);
       bodyMats.push(c);
@@ -128,7 +132,10 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
     headRoot.add(head.group);
     if (face) {
       const c = new THREE.Color(face.skin);
-      for (const m of bodyMats) m.color.copy(c).multiplyScalar(m.name.toLowerCase().includes('joint') ? 0.82 : 1);
+      for (const m of bodyMats) {
+        m.color.copy(c).multiplyScalar(m.name.toLowerCase().includes('joint') ? 0.82 : 1);
+        m.emissive.copy(m.color).multiplyScalar(BODY_GLOW);
+      }
     }
   };
   setFace(character.face ?? null);
@@ -155,6 +162,9 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
       // 모델은 항상 장면 바로 아래에 둔다 (부모 변환 없음)
       headRoot.quaternion.copy(model.quaternion).multiply(q);
       headRoot.scale.setScalar(model.scale.y);
+    },
+    flash(on) {
+      for (const m of bodyMats) on ? m.emissive.setHex(0x661100) : m.emissive.copy(m.color).multiplyScalar(BODY_GLOW);
     },
     setFace,
     addTo(scene) {

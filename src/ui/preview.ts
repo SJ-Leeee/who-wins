@@ -12,6 +12,8 @@ export interface Preview {
   frame(mode: 'body' | 'face'): void;
   /** 각도를 고정한다 (null 이면 다시 천천히 돈다) */
   setSpin(angle: number | null): void;
+  /** 지금 모습을 정사각형 그림으로 (목록용 얼굴 그림) */
+  snapshot(size?: number): string;
   dispose(): void;
 }
 
@@ -80,7 +82,8 @@ export function createPreview(container: HTMLElement): Preview {
     requestAnimationFrame(loop);
     const dt = Math.min(clock.getDelta(), 0.05);
     if (avatar) {
-      if (!dragging && autoSpin) spin += dt * 0.5;
+      // 얼굴 보기에서는 한 바퀴 돌지 않고 좌우로만 천천히 고개를 돌려 보여준다 (뒤통수·글러브에 가려지지 않게)
+      if (!dragging && autoSpin) spin = mode === 'face' ? 0.2 + Math.sin(clock.elapsedTime * 0.7) * 0.55 : spin + dt * 0.5;
       avatar.model.rotation.y = spin;
       avatar.mixer.update(dt);
       avatar.applyProportions();
@@ -120,6 +123,20 @@ export function createPreview(container: HTMLElement): Preview {
     },
     frame(m) {
       mode = m;
+    },
+    snapshot(size = 128) {
+      renderer.render(scene, camera);
+      const src = renderer.domElement;
+      const side = Math.min(src.width, src.height);
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#1c1c1c';
+      g.fillRect(0, 0, size, size);
+      // 얼굴 보기 화면의 가운데 위쪽(머리가 있는 곳)만 잘라낸다
+      const crop = side * 0.62;
+      g.drawImage(src, (src.width - crop) / 2, src.height * 0.36 - crop / 2, crop, crop, 0, 0, size, size);
+      return c.toDataURL('image/jpeg', 0.82);
     },
     dispose() {
       alive = false;
