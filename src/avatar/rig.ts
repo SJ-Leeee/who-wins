@@ -31,6 +31,10 @@ export interface Rig {
   hitPeaks: Record<'hit' | 'bighit' | 'bodyhit', number>;
   /** 원본 모델의 키 (모델 단위) */
   rawHeight: number;
+  /** 기본 자세(T자)에서 각 뼈의 위치. 원본 메시의 정점과 같은 좌표계 (몸을 새로 만들 때 쓴다) */
+  bindPos: Record<string, THREE.Vector3>;
+  /** 뼈 이름 → 뼈대 안에서의 번호 (스키닝용) */
+  boneIndex: Record<string, number>;
   /** 원래 머리가 있던 자리 (Head 뼈 기준 좌표) */
   head: { center: THREE.Vector3; size: THREE.Vector3 };
 }
@@ -161,7 +165,22 @@ export function loadRig(onProgress?: (done: number, total: number) => void): Pro
     const idleHeadZ = probeClip(base, clips.idle, ['Head']).z;
     const hitPeaks = { hit: probeHitPeak(base, clips.hit), bighit: probeHitPeak(base, clips.bighit), bodyhit: probeHitPeak(base, clips.bodyhit) };
     const head = replaceHead(base);
-    return { base, clips, moveInfo, idleHeadZ, hitPeaks, rawHeight, head };
+    const bindPos: Rig['bindPos'] = {};
+    const boneIndex: Rig['boneIndex'] = {};
+    let skinned: THREE.SkinnedMesh | null = null;
+    base.traverse((o) => {
+      if (!skinned && (o as THREE.SkinnedMesh).isSkinnedMesh) skinned = o as THREE.SkinnedMesh;
+    });
+    if (!skinned) throw new Error('몸 모델에 뼈대가 없습니다');
+    const sk = skinned as THREE.SkinnedMesh;
+    const m = new THREE.Matrix4();
+    sk.skeleton.bones.forEach((b, i) => {
+      // 뼈 좌표 → 메시 좌표
+      m.multiplyMatrices(sk.skeleton.boneInverses[i], sk.bindMatrix).invert();
+      bindPos[b.name.replace('mixamorig', '')] = new THREE.Vector3().setFromMatrixPosition(m);
+      boneIndex[b.name.replace('mixamorig', '')] = i;
+    });
+    return { base, clips, moveInfo, idleHeadZ, hitPeaks, rawHeight, head, bindPos, boneIndex };
   })();
   pending.catch(() => {
     pending = null;

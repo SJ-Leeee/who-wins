@@ -5,6 +5,7 @@ import type { FaceData, HairStyle } from '../character/types';
 import { ATLAS_SIZE, boundaryLoop } from './atlas';
 import { CANON_POS, CANON_TRI, CANON_UV } from './canonical';
 import { decodeVerts, N_VERTS } from './fit';
+import { buildHair } from './hair';
 
 /** 두상(타원체) 중심과 기본 반지름. 얼굴 윤곽이 이 타원체 위에 거의 얹히도록 잡은 값 */
 const SKULL_CENTER = new THREE.Vector3(0, 3.3, -3.6);
@@ -66,12 +67,6 @@ function plainFaceTexture(skin: string): HTMLCanvasElement {
   g.quadraticCurveTo(...at(17), ...at(291));
   g.stroke();
   return c;
-}
-
-/** 머리카락이 시작되는 지점 (0 = 얼굴 윤곽, 1 = 뒤통수). h = 윤곽 정점의 높이 (0 턱 ~ 1 이마) */
-function hairStart(style: HairStyle, h: number): number {
-  if (style === 'long') return 0.5 - 0.46 * smooth(0.2, 0.9, h);
-  return 0.82 - 0.77 * smooth(0.35, 0.95, h);
 }
 
 export function buildHead(face: FaceData | null, fallbackSkin = '#c9a184'): Head {
@@ -194,45 +189,9 @@ export function buildHead(face: FaceData | null, fallbackSkin = '#c9a184'): Head
     group.add(ear);
   }
 
-  // ---------- 머리카락: 두상 표면을 조금 부풀려 덮는다 ----------
-  if (hairStyle !== 'bald') {
-    const hairPos: number[] = [];
-    const hairIdx: number[] = [];
-    const lift = hairStyle === 'long' ? 0.11 : 0.07;
-    const ROWS = 10;
-    // 줄마다 머리카락이 시작되는 지점이 다르다. 시작 지점부터 뒤통수까지를 같은 칸 수로 나눠 헤어라인이 매끈하게 이어지게 한다
-    for (let j = 0; j < L; j++) {
-      const start = hairStart(hairStyle, (verts[loop[j] * 3 + 1] - yMin) / (yMax - yMin));
-      for (let k = 0; k < ROWS; k++) {
-        const s = k / ROWS;
-        // 시작 지점에서는 두상에 붙어 있다가 뒤로 갈수록 부풀어 오른다
-        const r = surfaceAt(j, start + (1 - start) * s, d) * (1 + lift * smooth(0, 0.25, s)) + 0.1;
-        hairPos.push(SKULL_CENTER.x + d.x * r, SKULL_CENTER.y + d.y * r, SKULL_CENTER.z + d.z * r);
-      }
-    }
-    const vert = (j: number, k: number) => (((j % L) + L) % L) * ROWS + k;
-    const flip = index[CANON_TRI.length + 1] !== at(0, 1);
-    const tri = (a: number, b: number, c: number) => (flip ? hairIdx.push(a, c, b) : hairIdx.push(a, b, c));
-    for (let j = 0; j < L; j++) {
-      for (let k = 0; k < ROWS - 1; k++) {
-        tri(vert(j, k), vert(j, k + 1), vert(j + 1, k));
-        tri(vert(j + 1, k), vert(j, k + 1), vert(j + 1, k + 1));
-      }
-    }
-    const STEPS_HAIR = ROWS;
-    const poleR = rBack * (1 + lift) + 0.1;
-    const hairPole = hairPos.length / 3;
-    hairPos.push(SKULL_CENTER.x + back.x * poleR, SKULL_CENTER.y + back.y * poleR, SKULL_CENTER.z + back.z * poleR);
-    for (let j = 0; j < L; j++) tri(vert(j, STEPS_HAIR - 1), hairPole, vert(j + 1, STEPS_HAIR - 1));
-    const hairGeo = new THREE.BufferGeometry();
-    hairGeo.setAttribute('position', new THREE.Float32BufferAttribute(hairPos, 3));
-    hairGeo.setIndex(hairIdx);
-    hairGeo.computeVertexNormals();
-    const hairMat = new THREE.MeshStandardMaterial({ color: face?.hair || '#1c1613', roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide });
-    materials.push(hairMat);
-    geometries.push(hairGeo);
-    group.add(new THREE.Mesh(hairGeo, hairMat));
-  }
+  // ---------- 머리카락 ----------
+  const hair = buildHair({ style: hairStyle, color: face?.hair || '#1c1613', center: SKULL_CENTER, headPos: pos, fallback: ellipsoid });
+  if (hair) group.add(hair.mesh);
 
   group.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) {
@@ -249,6 +208,7 @@ export function buildHead(face: FaceData | null, fallbackSkin = '#c9a184'): Head
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
       texture.dispose();
+      hair?.dispose();
     },
   };
 }

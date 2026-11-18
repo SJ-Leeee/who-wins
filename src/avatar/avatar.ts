@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { Character, FaceData } from '../character/types';
 import { buildHead, type Head } from '../face/head';
+import { buildBody, REGION_COUNT } from './body';
 import { findBone, type Rig } from './rig';
 
 /** 키 175cm 선수의 화면상 키 */
@@ -38,7 +39,6 @@ export interface Avatar {
   head: THREE.Bone;
   neck: THREE.Bone;
   spine: THREE.Bone;
-  bodyMats: THREE.MeshPhongMaterial[];
   /** 맞았을 때 몸이 붉게 번쩍인다 */
   flash(on: boolean): void;
   bone(name: string): THREE.Bone;
@@ -56,49 +56,58 @@ const qTmp = new THREE.Quaternion();
 export function createAvatar(rig: Rig, character: Character): Avatar {
   const model = SkeletonUtils.clone(rig.base);
   const skin = new THREE.Color(character.face?.skin || DEFAULT_SKIN);
-  const bodyMats: THREE.MeshPhongMaterial[] = [];
-  model.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    mesh.castShadow = true;
-    mesh.frustumCulled = false;
-    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const cloned = list.map((m) => {
-      const c = (m as THREE.MeshPhongMaterial).clone();
-      // 관절 부분은 살짝 어둡게 해서 몸의 마디가 읽히게 한다
-      c.color.copy(skin).multiplyScalar(c.name.toLowerCase().includes('joint') ? 0.82 : 1);
-      // 얼굴 텍스처를 은은하게 밝히는 만큼 몸도 밝힌다 (어두운 경기장에서 얼굴만 떠 보이지 않게)
-      c.emissive.copy(c.color).multiplyScalar(BODY_GLOW);
-      c.shininess = 12;
-      c.specular?.set(0x1a1a1a);
-      bodyMats.push(c);
-      return c;
-    });
-    mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0];
-  });
-
-  const scale = (WORLD_HEIGHT / rig.rawHeight) * (character.heightCm / 175);
   const girth = girthOf(character.heightCm, character.weightKg);
+  const scale = (WORLD_HEIGHT / rig.rawHeight) * (character.heightCm / 175);
   const mirror = character.stance === 'southpaw';
-  model.scale.set(scale * girth * (mirror ? -1 : 1), scale, scale * girth);
+  // 체형은 몸 메시 자체의 굵기로 표현한다. 모델 배율은 키(전체 크기)와 좌우 반전만
+  model.scale.set(scale * (mirror ? -1 : 1), scale, scale);
 
-  // 트렁크(허리 띠 + 허벅지)와 글러브: 선수 색
-  const H = rig.rawHeight;
-  const gearMat = new THREE.MeshStandardMaterial({ color: character.color, roughness: 0.4, emissive: character.color, emissiveIntensity: 0.05 });
-  const shortsMat = new THREE.MeshStandardMaterial({ color: character.color, roughness: 0.55, emissive: character.color, emissiveIntensity: 0.05, side: THREE.DoubleSide });
-  const gearGeos: THREE.BufferGeometry[] = [];
-  const add = (boneName: string, geo: THREE.BufferGeometry, mat: THREE.Material, y: number) => {
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.y = y;
-    mesh.castShadow = true;
-    findBone(model, boneName).add(mesh);
-    gearGeos.push(geo);
+  // 원본 마네킹 메시는 숨기고, 같은 뼈대에 새로 만든 몸을 입힌다
+  let source: THREE.SkinnedMesh | null = null;
+  model.traverse((obj) => {
+    const mesh = obj as THREE.SkinnedMesh;
+    if (!mesh.isSkinnedMesh) return;
+    source ??= mesh;
+    mesh.visible = false;
+  });
+  const src = source as THREE.SkinnedMesh | null;
+  if (!src) throw new Error('몸 모델에 뼈대가 없습니다');
+  const body = buildBody(rig, girth);
+  const geometry = body.geometry.clone();
+  const vCount = body.region.length / REGION_COUNT;
+  const colors = new Float32Array(vCount * 3);
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const gear = new THREE.Color(character.color);
+  const paint = () => {
+    // 부위: 피부, 트렁크, 글러브, 신발, 허리 밴드
+    const palette = [skin, gear, gear, new THREE.Color(0x101216), new THREE.Color(0xe6e6e6)];
+    for (let i = 0; i < vCount; i++) {
+      let r = 0, g = 0, b = 0;
+      for (let k = 0; k < REGION_COUNT; k++) {
+        const w = body.region[i * REGION_COUNT + k];
+        r += palette[k].r * w;
+        g += palette[k].g * w;
+        b += palette[k].b * w;
+      }
+      colors[i * 3] = r;
+      colors[i * 3 + 1] = g;
+      colors[i * 3 + 2] = b;
+    }
+    geometry.attributes.color.needsUpdate = true;
   };
-  add('Hips', new THREE.CylinderGeometry(H * 0.088, H * 0.092, H * 0.075, 20, 1, true), shortsMat, -H * 0.005);
-  for (const side of ['Left', 'Right']) {
-    add(side + 'UpLeg', new THREE.CylinderGeometry(H * 0.06, H * 0.054, H * 0.13, 16, 1, true), shortsMat, H * 0.06);
-    add(side + 'Hand', new THREE.SphereGeometry(H * 0.042, 16, 12), gearMat, H * 0.04);
-  }
+  paint();
+  const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 });
+  // 얼굴 텍스처를 은은하게 밝히는 만큼 몸도 밝힌다 (어두운 경기장에서 얼굴만 떠 보이지 않게).
+  // 발광 색 = 정점 색 × emissive 라서 신발은 어둡게, 피부는 피부색으로 빛난다
+  bodyMat.emissive.setScalar(BODY_GLOW);
+  bodyMat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor.rgb;');
+  };
+  const bodyMesh = new THREE.SkinnedMesh(geometry, bodyMat);
+  bodyMesh.castShadow = true;
+  bodyMesh.frustumCulled = false;
+  (src.parent ?? model).add(bodyMesh);
+  bodyMesh.bind(src.skeleton, src.bindMatrix);
 
   const bones: Record<string, THREE.Bone> = {};
   const bone = (name: string) => (bones[name] ??= findBone(model, name));
@@ -131,18 +140,15 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
     head.group.position.copy(rig.head.center).addScaledVector(center, -k0).multiplyScalar(HEAD_SCALE);
     headRoot.add(head.group);
     if (face) {
-      const c = new THREE.Color(face.skin);
-      for (const m of bodyMats) {
-        m.color.copy(c).multiplyScalar(m.name.toLowerCase().includes('joint') ? 0.82 : 1);
-        m.emissive.copy(m.color).multiplyScalar(BODY_GLOW);
-      }
+      skin.set(face.skin);
+      paint();
     }
   };
   setFace(character.face ?? null);
 
   const mixer = new THREE.AnimationMixer(model);
   return {
-    character, model, mixer, scale, girth, armScale, mirror, bodyMats, bone,
+    character, model, mixer, scale, girth, armScale, mirror, bone,
     head: headBone,
     neck: bone('Neck'),
     spine: bone('Spine2'),
@@ -164,7 +170,7 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
       headRoot.scale.setScalar(model.scale.y);
     },
     flash(on) {
-      for (const m of bodyMats) on ? m.emissive.setHex(0x661100) : m.emissive.copy(m.color).multiplyScalar(BODY_GLOW);
+      on ? bodyMat.emissive.setRGB(1.6, 0.25, 0) : bodyMat.emissive.setScalar(BODY_GLOW);
     },
     setFace,
     addTo(scene) {
@@ -176,10 +182,8 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
       model.removeFromParent();
       headRoot.removeFromParent();
       head?.dispose();
-      for (const m of bodyMats) m.dispose();
-      for (const g of gearGeos) g.dispose();
-      gearMat.dispose();
-      shortsMat.dispose();
+      geometry.dispose();
+      bodyMat.dispose();
     },
   };
 }
