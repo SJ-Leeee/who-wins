@@ -21,6 +21,8 @@ interface Prim {
   /** 끝 쪽 관절에서 섞일 뼈 (자식) */
   child?: string;
   region: number;
+  /** 왼쪽(1)·오른쪽(-1) 팔다리. 정점이 반대편 팔다리 뼈를 따라가지 않게 한다 (0 = 몸통) */
+  side: number;
   /** 이웃 덩어리와 녹아 붙는 폭 (cm). 옷은 작게 해서 경계가 또렷하게 남는다 */
   k: number;
 }
@@ -35,7 +37,7 @@ function primitives(rig: Rig, girth: number): Prim[] {
   const belly = 0.74 + Math.max(0, g - 1) * 0.9;
   const out: Prim[] = [];
   const add = (a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number, bone: string, o: Partial<Prim> = {}) =>
-    out.push({ a, b, ra, rb, squash: 1, bone, region: REGION.skin, k: 3, ...o });
+    out.push({ a, b, ra, rb, squash: 1, bone, region: REGION.skin, k: 3, side: 0, ...o });
   const mid = (a: THREE.Vector3, b: THREE.Vector3, t: number) => a.clone().lerp(b, t);
 
   // ---------- 몸통 ----------
@@ -52,13 +54,16 @@ function primitives(rig: Rig, girth: number): Prim[] {
 
   // 트렁크: 허리 밴드 + 골반 + 엉덩이
   add(V(0, hips.y - 0.5, hips.z), V(0, hips.y + 3.6, hips.z), 13.0 * g, 12.9 * g, 'Hips', { squash: belly + 0.02, region: REGION.band, k: 1 });
-  add(V(-6.6, hips.y - 5, hips.z - 0.6), V(6.6, hips.y - 5, hips.z - 0.6), 10.9 * g, 10.9 * g, 'Hips', { squash: 0.86, region: REGION.shorts, k: 1.4 });
-  add(V(0, hips.y - 9, hips.z), V(0, hips.y - 0.5, hips.z), 11.6 * g, 13.0 * g, 'Hips', { squash: belly, region: REGION.shorts, k: 1.4 });
+  // 골반은 가랑이(엉덩이 관절보다 약 7cm 아래)까지만 내려온다. 그 아래로 내려가면 두 허벅지가 한 덩어리로 붙는다
+  add(V(-5.6, hips.y - 3, hips.z - 0.6), V(5.6, hips.y - 3, hips.z - 0.6), Math.min(10.9 * g, 11.2), Math.min(10.9 * g, 11.2), 'Hips', { squash: 0.86, region: REGION.shorts, k: 1.4 });
+  add(V(0, hips.y - 3, hips.z), V(0, hips.y - 0.5, hips.z), Math.min(11.6 * g, 12.4), 13.0 * g, 'Hips', { squash: belly, region: REGION.shorts, k: 1.4 });
 
   for (const [side, s] of [['Left', 1], ['Right', -1]] as const) {
     const arm = B[side + 'Arm'], fore = B[side + 'ForeArm'], hand = B[side + 'Hand'];
     const upLeg = B[side + 'UpLeg'], leg = B[side + 'Leg'], foot = B[side + 'Foot'], toe = B[side + 'ToeBase'];
     const out1 = V(s, 0, 0);
+    // 이 블록에서 만드는 덩어리 중 'Hips'·'Spine2' 에 붙는 것 말고는 모두 이쪽 팔다리
+    const start = out.length;
 
     // ---------- 팔 ----------
     add(V(s * 3, neck.y - 1.2, neck.z - 0.6), V(s * 13.2, arm.y + 2.2, arm.z + 0.4), 6.4 * g, 5.6 * g, side + 'Shoulder', { parent: 'Spine2' });
@@ -72,16 +77,23 @@ function primitives(rig: Rig, girth: number): Prim[] {
     add(hand.clone().add(V(s * 4.5, -1, 5)), hand.clone().add(V(s * 7.5, -1, 5.5)), 3.4, 3.2, side + 'Hand', { region: REGION.glove, k: 1.6 });
 
     // ---------- 다리 ----------
-    add(upLeg, leg, 9.4 * g, 6.3 * g, side + 'UpLeg', { parent: 'Hips', child: side + 'Leg' });
+    // 허벅지: 두 다리 사이에 늘 빈틈이 남도록 굵기에 상한을 두고, 살집은 앞뒤 두께로 표현한다
+    const thighTop = upLeg.clone().add(V(s * 0.9, -1, 0));
+    const thighR = Math.min(7.4, 6.6 * g + 0.6);
+    const thighSquash = 1 + Math.max(0, g - 1) * 1.1;
+    add(thighTop, leg, thighR, 6.0 * g, side + 'UpLeg', { parent: 'Hips', child: side + 'Leg', squash: thighSquash, k: 2 });
     add(leg, foot, 6.1 * g, 3.9 * g, side + 'Leg', { parent: side + 'UpLeg', child: side + 'Foot' });
     add(mid(leg, foot, 0.26).add(V(0, 0, -1.6)), mid(leg, foot, 0.36).add(V(0, 0, -1.6)), 6.2 * g, 5.8 * g, side + 'Leg', { k: 2.5 });
     // 트렁크 가랑이
-    add(upLeg.clone().add(V(0, 1, 0)), mid(upLeg, leg, 0.44), 10.6 * g, 9.3 * g, side + 'UpLeg', { parent: 'Hips', region: REGION.shorts, k: 1.2 });
-    add(V(s * 6.4, upLeg.y - 1, upLeg.z - 5), V(s * 6.8, upLeg.y - 2, upLeg.z - 5), 8.6 * g, 8.6 * g, 'Hips', { region: REGION.shorts, k: 1.4 });
+    // 트렁크 다리: 허벅지보다 1cm 두껍게. 양쪽이 닿지 않는다 (중심 사이 18cm, 반지름 합 ≤ 16.8)
+    add(thighTop.clone().add(V(0, 1.5, 0)), mid(upLeg, leg, 0.44).add(V(s * 0.6, 0, 0)), thighR + 1.0, Math.min(6.0 * g + 2.4, 8.2), side + 'UpLeg', { parent: 'Hips', region: REGION.shorts, k: 1, squash: thighSquash });
+    // 엉덩이
+    add(V(s * 6.2, upLeg.y + 0.5, upLeg.z - 5), V(s * 6.6, upLeg.y - 0.5, upLeg.z - 5), Math.min(8.6 * g, 9), Math.min(8.6 * g, 9), 'Hips', { region: REGION.shorts, k: 1.4 });
     // 신발: 발목 + 발등 + 발끝
     add(mid(leg, foot, 0.84), foot, 4.7, 4.9, side + 'Leg', { child: side + 'Foot', region: REGION.shoe, k: 1 });
     add(foot.clone().add(V(0, -3.6, 0.6)), toe.clone().add(V(0, 3.1, -1)), 4.9, 4.2, side + 'Foot', { parent: side + 'Leg', child: side + 'ToeBase', region: REGION.shoe, k: 1.4 });
     add(toe.clone().add(V(0, 3.0, -1)), toe.clone().add(V(0, 2.7, 6)), 4.2, 3.5, side + 'ToeBase', { parent: side + 'Foot', region: REGION.shoe, k: 1.4 });
+    for (let i = start; i < out.length; i++) if (out[i].bone !== 'Hips' && out[i].bone !== 'Spine2') out[i].side = s;
   }
   return out;
 }
@@ -222,6 +234,7 @@ export function buildBody(rig: Rig, girth: number): BodyMesh {
       const share = Math.exp(-(dist[n] - dist[best]) / 1.3);
       if (share < 0.02) continue;
       const p = prims[n];
+      if (p.side && prims[best].side && p.side !== prims[best].side) continue;
       region[v * REGION_COUNT + p.region] += Math.exp(-(dist[n] - dist[best]) / 0.2);
       // 관절 근처에서는 이웃 뼈와 반반 섞어 부드럽게 접히게 한다
       const toChild = p.child ? 0.5 * step(1 - JOINT, 1 + JOINT, along[n]) : 0;

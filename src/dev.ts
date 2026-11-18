@@ -15,6 +15,7 @@ const q = new URLSearchParams(location.search);
     p.frame(q.get('m') === 'face' ? 'face' : 'body');
     if (q.has('a')) p.setSpin(Number(q.get('a')));
     await p.show(await ensureFace(c));
+    if (q.has('clip')) p.play(q.get('clip')!, Number(q.get('t') || 0));
   }
   (window as any).__done = true;
 })().catch((e) => ((window as any).__err = String(e)));

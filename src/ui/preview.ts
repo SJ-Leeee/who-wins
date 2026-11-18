@@ -12,6 +12,8 @@ export interface Preview {
   frame(mode: 'body' | 'face'): void;
   /** 각도를 고정한다 (null 이면 다시 천천히 돈다) */
   setSpin(angle: number | null): void;
+  /** 개발용: 동작 하나의 특정 순간에 멈춰 세운다 */
+  play(clip: string, time: number): void;
   /** 지금 모습을 정사각형 그림으로 (목록용 얼굴 그림) */
   snapshot(size?: number): string;
   dispose(): void;
@@ -116,6 +118,16 @@ export function createPreview(container: HTMLElement): Preview {
     },
     setFace(face) {
       avatar?.setFace(face);
+    },
+    play(clip, time) {
+      void loadRig().then((rig) => {
+        if (!avatar) return;
+        avatar.mixer.stopAllAction();
+        const a = avatar.mixer.clipAction(rig.clips[clip as keyof typeof rig.clips]);
+        a.play();
+        a.paused = true;
+        a.time = time;
+      });
     },
     setSpin(angle) {
       autoSpin = angle === null;
