@@ -1,6 +1,5 @@
 // 개발용: /dev.html?m=body|face&a=각도 — 프리셋 6명을 한 화면에 띄운다
 import { PRESETS } from './character/presets';
-import { ensureFace } from './character/store';
 import { createPreview } from './ui/preview';
 
 const app = document.getElementById('app')!;
@@ -14,7 +13,7 @@ const q = new URLSearchParams(location.search);
     const p = createPreview(box);
     p.frame(q.get('m') === 'face' ? 'face' : 'body');
     if (q.has('a')) p.setSpin(Number(q.get('a')));
-    await p.show(await ensureFace(c));
+    await p.show(c);
     if (q.has('clip')) p.play(q.get('clip')!, Number(q.get('t') || 0));
   }
   (window as any).__done = true;

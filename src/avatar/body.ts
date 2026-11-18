@@ -53,7 +53,7 @@ function primitives(rig: Rig, girth: number): Prim[] {
   add(V(0, neck.y - 1.5, neck.z), V(0, head.y + 3.5, head.z + 0.6), 5.7, 5.3, 'Neck', { parent: 'Spine2', child: 'Head' });
 
   // 트렁크: 허리 밴드 + 골반 + 엉덩이
-  add(V(0, hips.y - 0.5, hips.z), V(0, hips.y + 3.6, hips.z), 13.0 * g, 12.9 * g, 'Hips', { squash: belly + 0.02, region: REGION.band, k: 1 });
+  add(V(0, hips.y + 1.2, hips.z), V(0, hips.y + 3.4, hips.z), 13.0 * g, 12.9 * g, 'Hips', { squash: belly + 0.02, region: REGION.band, k: 0.8 });
   // 골반은 가랑이(엉덩이 관절보다 약 7cm 아래)까지만 내려온다. 그 아래로 내려가면 두 허벅지가 한 덩어리로 붙는다
   add(V(-5.6, hips.y - 3, hips.z - 0.6), V(5.6, hips.y - 3, hips.z - 0.6), Math.min(10.9 * g, 11.2), Math.min(10.9 * g, 11.2), 'Hips', { squash: 0.86, region: REGION.shorts, k: 1.4 });
   add(V(0, hips.y - 3, hips.z), V(0, hips.y - 0.5, hips.z), Math.min(11.6 * g, 12.4), 13.0 * g, 'Hips', { squash: belly, region: REGION.shorts, k: 1.4 });
@@ -235,7 +235,8 @@ export function buildBody(rig: Rig, girth: number): BodyMesh {
       if (share < 0.02) continue;
       const p = prims[n];
       if (p.side && prims[best].side && p.side !== prims[best].side) continue;
-      region[v * REGION_COUNT + p.region] += Math.exp(-(dist[n] - dist[best]) / 0.2);
+      // 툰 화풍: 부위 경계를 또렷하게 (계단만 없앨 만큼만 섞는다)
+      region[v * REGION_COUNT + p.region] += Math.exp(-(dist[n] - dist[best]) / 0.07);
       // 관절 근처에서는 이웃 뼈와 반반 섞어 부드럽게 접히게 한다
       const toChild = p.child ? 0.5 * step(1 - JOINT, 1 + JOINT, along[n]) : 0;
       const toParent = p.parent ? 0.5 * (1 - step(-JOINT, JOINT, along[n])) : 0;

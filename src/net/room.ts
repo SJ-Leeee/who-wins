@@ -3,7 +3,8 @@
 // 상대 선택을 보고 나서 내 선택을 바꿀 수 없다. 난수 시드는 양쪽이 낸 값을 합쳐 만들어 어느 한쪽이 정할 수 없다.
 import Peer, { type DataConnection } from 'peerjs';
 import { PRESETS } from '../character/presets';
-import { STAT_BUDGET, STAT_KEYS, type Character, type FaceData, type Stats } from '../character/types';
+import { STAT_BUDGET, STAT_KEYS, type Character, type Stats } from '../character/types';
+import { cleanFace } from '../face/clean';
 import { botAction, DUEL_ACTIONS, type DuelAction, type DuelState } from '../core/duel';
 import { MOVES } from '../core/moves';
 import { hashSeed, makeRng } from '../core/rng';
@@ -38,19 +39,6 @@ const isStr = (v: unknown, max: number): v is string => typeof v === 'string' &&
 const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback);
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 
-function cleanFace(f: any): FaceData | null {
-  if (!f || typeof f !== 'object') return null;
-  if (!isStr(f.verts, 6000) || !isStr(f.tex, 400_000) || !f.tex.startsWith('data:image/')) return null;
-  return {
-    verts: f.verts,
-    tex: f.tex,
-    skin: COLOR.test(f.skin) ? f.skin : '#c9a184',
-    hair: COLOR.test(f.hair) ? f.hair : '#1c1613',
-    hairStyle: ['short', 'bald', 'long'].includes(f.hairStyle) ? f.hairStyle : 'short',
-    views: num(f.views, 1, 9, 1),
-  };
-}
-
 export function cleanCharacter(c: any): Character | null {
   if (!c || typeof c !== 'object' || !c.stats) return null;
   const stats = {} as Stats;
@@ -77,7 +65,6 @@ export function cleanCharacter(c: any): Character | null {
     signatureMove: c.signatureMove in MOVES ? c.signatureMove : undefined,
     ability: ability || null,
     face: cleanFace(c.face),
-    thumb: isStr(c.thumb, 60_000) && c.thumb.startsWith('data:image/') ? c.thumb : undefined,
     custom: true,
   };
 }
@@ -179,9 +166,7 @@ function exchangeHello(conn: DataConnection, mine: Character): Promise<Character
     };
     conn.on('data', onData);
     conn.on('close', () => reject(new Error('상대가 나갔습니다')));
-    const { photo, ...rest } = mine;
-    void photo;
-    const send = () => conn.send({ t: 'hello', character: rest });
+    const send = () => conn.send({ t: 'hello', character: mine });
     conn.open ? send() : conn.on('open', send);
   });
 }

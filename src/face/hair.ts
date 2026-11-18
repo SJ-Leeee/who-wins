@@ -2,6 +2,7 @@
 // 정수리에서 헤어라인까지를 구면 격자로 나누고, 헤어라인 모양(이마·관자놀이·구레나룻·뒷목)은 방향별로 정한다.
 // 결이 보이는 텍스처를 그리고, 끝부분은 투명하게 잘라 헤어라인이 삐죽삐죽한 머리털로 끝나게 한다.
 import * as THREE from 'three';
+import { toonGradient } from '../avatar/toon';
 import type { HairStyle } from '../character/types';
 
 const NA = 64;
@@ -13,10 +14,12 @@ function hairline(style: HairStyle, a: number): number {
   const s = Math.abs(a);
   // 정면(이마) → 관자놀이에서 살짝 들어감 → 귀 위 구레나룻 → 뒷목
   const keys: [number, number][] =
-    style === 'long'
-      ? [[0, 1.12], [0.45, 1.12], [0.9, 1.3], [1.35, 1.6], [2.0, 2.2], [Math.PI, 2.35]]
-      : // 이마는 사진 속 머리털이 남은 부분을 덮을 만큼 내려오고, 귀 뒤에서 뒷목까지 비스듬히 내려간다
-        [[0, 1.12], [0.45, 1.08], [0.9, 1.22], [1.25, 1.6], [1.45, 1.5], [1.8, 1.95], [2.4, 2.3], [Math.PI, 2.4]];
+    style === 'buzz'
+      ? [[0, 0.88], [0.45, 0.95], [0.9, 1.18], [1.25, 1.55], [1.45, 1.45], [1.8, 1.9], [2.4, 2.25], [Math.PI, 2.35]]
+      : style === 'long'
+      ? [[0, 0.95], [0.45, 1.0], [0.9, 1.3], [1.35, 1.6], [2.0, 2.2], [Math.PI, 2.35]]
+      : // 이마는 드러나고, 귀 뒤에서 뒷목까지 비스듬히 내려간다
+        [[0, 0.84], [0.45, 0.92], [0.9, 1.18], [1.25, 1.58], [1.45, 1.5], [1.8, 1.95], [2.4, 2.3], [Math.PI, 2.4]];
   for (let i = 1; i < keys.length; i++) {
     if (s <= keys[i][0]) {
       const [x0, y0] = keys[i - 1], [x1, y1] = keys[i];
@@ -61,11 +64,11 @@ function strandTexture(color: string): THREE.CanvasTexture {
   g.fillStyle = shade(0);
   g.fillRect(0, 0, W, H);
   // 결: 세로(정수리 → 끝) 방향으로 밝고 어두운 가닥
-  for (let i = 0; i < 900; i++) {
+  for (let i = 0; i < 260; i++) {
     const x = Math.random() * W;
     const light = Math.random() < 0.5;
     g.strokeStyle = shade(light ? 0.05 + Math.random() * 0.12 : -0.04 - Math.random() * 0.06, 0.35 + Math.random() * 0.4);
-    g.lineWidth = 0.6 + Math.random() * 1.6;
+    g.lineWidth = 2 + Math.random() * 5;
     g.beginPath();
     g.moveTo(x, 0);
     g.bezierCurveTo(x + (Math.random() - 0.5) * 10, H * 0.35, x + (Math.random() - 0.5) * 14, H * 0.7, x + (Math.random() - 0.5) * 18, H);
@@ -136,8 +139,9 @@ export function buildHair(inp: HairInput): { mesh: THREE.Mesh; dispose(): void }
       d.set(Math.sin(beta) * Math.sin(a), Math.cos(beta), Math.sin(beta) * Math.cos(a));
       // 정수리는 부풀고 헤어라인에서는 두피에 붙는다. 짧은 머리는 정수리에 삐죽한 결을 준다
       const crown = 1 - s;
-      const tuft = long ? 0 : 0.55 * crown * noise1((ia / NA) * 22, 22, 3) * noise1(ib * 0.9, 1000, 5);
-      const lift = 0.25 + (long ? 1.25 : 0.95) * Math.sin(Math.min(1, s * 1.6) * Math.PI * 0.5) * (0.55 + 0.45 * crown) + tuft;
+      const buzz = inp.style === 'buzz';
+      const tuft = long || buzz ? 0 : 0.55 * crown * noise1((ia / NA) * 22, 22, 3) * noise1(ib * 0.9, 1000, 5);
+      const lift = buzz ? 0.12 + 0.15 * Math.min(1, s * 3) : 0.25 + (long ? 1.25 : 0.95) * Math.sin(Math.min(1, s * 1.6) * Math.PI * 0.5) * (0.55 + 0.45 * crown) + tuft;
       const r = surface(d) + lift * (1 - 0.75 * Math.pow(s, 6));
       const p = new THREE.Vector3().copy(d).multiplyScalar(r).add(center);
       if (ib > NB) {
@@ -173,7 +177,7 @@ export function buildHair(inp: HairInput): { mesh: THREE.Mesh; dispose(): void }
     geo.computeVertexNormals();
   }
   const tex = strandTexture(inp.color);
-  const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, roughness: 0.48, metalness: 0.05, side: THREE.DoubleSide });
+  const mat = new THREE.MeshToonMaterial({ map: tex, alphaTest: 0.5, gradientMap: toonGradient(), side: THREE.DoubleSide });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.castShadow = true;
   return {

@@ -1,11 +1,18 @@
-// 머리 만들기: 얼굴 메시(사진에서 온 정점 468개) + 얼굴 윤곽에서 뒤통수까지 이어 붙인 두상 + 머리카락 + 귀.
+// 머리 만들기: 기준 얼굴을 특징값만큼 변형한 얼굴 메시 + 얼굴 윤곽에서 뒤통수까지 이어 붙인 두상 + 머리카락 + 귀.
+// 얼굴 그림(눈·눈썹·입)은 face/draw.ts 가 그린 텍스처. 툰 셰이딩과 외곽선으로 몸과 같은 화풍을 맞춘다.
 // 단위 cm, 기준 얼굴 좌표계 (+Y 위, +Z 얼굴 앞). 몸에 붙이는 일은 avatar/avatar.ts 가 한다.
 import * as THREE from 'three';
+import { outlineMaterial, toonGradient } from '../avatar/toon';
 import type { FaceData, HairStyle } from '../character/types';
-import { ATLAS_SIZE, boundaryLoop } from './atlas';
-import { CANON_POS, CANON_TRI, CANON_UV } from './canonical';
-import { decodeVerts, N_VERTS } from './fit';
+import { CANON_TRI, CANON_UV } from './canonical';
+import { drawFace } from './draw';
+import { deform, exaggerate, neutralFeatures } from './features';
+import { N_VERTS } from './fit';
 import { buildHair } from './hair';
+import { boundaryLoop } from './topology';
+
+/** 특징이 없는 선수의 얼굴 (평균 얼굴) */
+export const DEFAULT_FACE: FaceData = { shape: neutralFeatures(), exag: 0.4, brow: 0.5, beard: 'none', skin: '#e3ae87', hair: '#2c1e17', hairStyle: 'short' };
 
 /** 두상(타원체) 중심과 기본 반지름. 얼굴 윤곽이 이 타원체 위에 거의 얹히도록 잡은 값 */
 const SKULL_CENTER = new THREE.Vector3(0, 3.3, -3.6);
@@ -36,43 +43,11 @@ function slerpDir(a: THREE.Vector3, b: THREE.Vector3, t: number, out: THREE.Vect
   return out.copy(a).multiplyScalar(Math.sin((1 - t) * ang) / s).addScaledVector(b, Math.sin(t * ang) / s);
 }
 
-/** 사진이 없는 선수용 얼굴 텍스처 (피부색 위에 눈·눈썹·입) */
-function plainFaceTexture(skin: string): HTMLCanvasElement {
-  const S = ATLAS_SIZE;
-  const c = document.createElement('canvas');
-  c.width = c.height = S;
-  const g = c.getContext('2d')!;
-  g.fillStyle = skin;
-  g.fillRect(0, 0, S, S);
-  const at = (i: number): [number, number] => [CANON_UV[i * 2] * S, (1 - CANON_UV[i * 2 + 1]) * S];
-  g.lineCap = 'round';
-  g.strokeStyle = '#2a211c';
-  g.fillStyle = '#1d1714';
-  for (const [a, b] of [[33, 133], [362, 263]]) {
-    const p = at(a), q = at(b);
-    g.beginPath();
-    g.ellipse((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, Math.abs(q[0] - p[0]) * 0.3, Math.abs(q[0] - p[0]) * 0.2, 0, 0, Math.PI * 2);
-    g.fill();
-  }
-  g.lineWidth = S * 0.014;
-  for (const [a, b] of [[70, 107], [336, 300]]) {
-    g.beginPath();
-    g.moveTo(...at(a));
-    g.lineTo(...at(b));
-    g.stroke();
-  }
-  g.lineWidth = S * 0.011;
-  g.beginPath();
-  g.moveTo(...at(61));
-  g.quadraticCurveTo(...at(17), ...at(291));
-  g.stroke();
-  return c;
-}
-
-export function buildHead(face: FaceData | null, fallbackSkin = '#c9a184'): Head {
-  const verts = (face && decodeVerts(face.verts)) || CANON_POS;
-  const skin = face?.skin || fallbackSkin;
-  const hairStyle: HairStyle = face?.hairStyle || 'short';
+export function buildHead(input: FaceData | null): Head {
+  const face = input ?? DEFAULT_FACE;
+  const verts = deform(exaggerate(face.shape, face.exag));
+  const skin = face.skin;
+  const hairStyle: HairStyle = face.hairStyle;
   const loop = boundaryLoop();
   const L = loop.length;
 
@@ -167,15 +142,16 @@ export function buildHead(face: FaceData | null, fallbackSkin = '#c9a184'): Head
     n2.setXYZ(b, p.x, p.y, p.z);
   }
 
-  const texture = face ? new THREE.TextureLoader().load(face.tex) : new THREE.CanvasTexture(plainFaceTexture(skin));
+  const texture = new THREE.CanvasTexture(drawFace(face));
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
-  const headMat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.82, metalness: 0 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: skin, roughness: 0.82, metalness: 0 });
+  const gradientMap = toonGradient();
+  const headMat = new THREE.MeshToonMaterial({ map: texture, gradientMap });
+  const skinMat = new THREE.MeshToonMaterial({ color: skin, gradientMap });
+  const line = outlineMaterial(0.22);
   const materials: THREE.Material[] = [headMat, skinMat];
   const group = new THREE.Group();
-  const headMesh = new THREE.Mesh(geo, headMat);
-  group.add(headMesh);
+  group.add(new THREE.Mesh(geo, headMat), new THREE.Mesh(geo, line));
   const geometries: THREE.BufferGeometry[] = [geo];
 
   // ---------- 귀 ----------
@@ -183,19 +159,20 @@ export function buildHead(face: FaceData | null, fallbackSkin = '#c9a184'): Head
   geometries.push(earGeo);
   for (const side of [-1, 1]) {
     const ear = new THREE.Mesh(earGeo, skinMat);
-    ear.scale.set(0.75, 2.5, 1.5);
+    ear.scale.set(0.8, 2.6, 1.6);
     ear.position.set(SKULL_CENTER.x + side * rad.x * 0.99, SKULL_CENTER.y - 1.4, SKULL_CENTER.z - 0.4);
     ear.rotation.set(-0.15, side * -0.35, side * -0.12);
+    ear.add(new THREE.Mesh(earGeo, outlineMaterial(0.14)));
     group.add(ear);
   }
 
   // ---------- 머리카락 ----------
-  const hair = buildHair({ style: hairStyle, color: face?.hair || '#1c1613', center: SKULL_CENTER, headPos: pos, fallback: ellipsoid });
+  const hair = buildHair({ style: hairStyle, color: face.hair, center: SKULL_CENTER, headPos: pos, fallback: ellipsoid });
   if (hair) group.add(hair.mesh);
 
   group.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) {
-      o.castShadow = true;
+      o.castShadow = (o as THREE.Mesh).material !== line;
       o.frustumCulled = false;
     }
   });
@@ -207,6 +184,7 @@ export function buildHead(face: FaceData | null, fallbackSkin = '#c9a184'): Head
     dispose() {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
+      line.dispose();
       texture.dispose();
       hair?.dispose();
     },

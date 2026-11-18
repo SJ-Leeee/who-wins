@@ -1,5 +1,5 @@
-// 프리셋 선수. 스탯·특수능력은 해커톤 기획팀의 characters.json 그대로 (스탯 합은 모두 49).
-// 수치는 재미용 설정이다. 얼굴은 photo 로 처음 쓸 때 만든다 (character/store.ts 의 ensureFace).
+// 프리셋 선수: 실존 인물이 아니라 종목별 특징을 가진 가상 선수.
+// 스탯·체격·특수능력은 해커톤 기획팀 수치 그대로 (스탯 합 49). 얼굴은 특징값만 있다 (사진 없음).
 import type { Character } from './types';
 
 export const PRESETS: Character[] = [
@@ -25,8 +25,29 @@ export const PRESETS: Character[] = [
       "name": "와인드업",
       "description": "맨손 공격의 준비 시간이 30% 증가하는 대신 피해량이 35% 증가한다."
     },
-    "hair": { "style": "short", "color": "#2a1d16" },
-    "photo": "faces/ace.png"
+    "face": {
+      "shape": {
+        "faceWidth": 0.48,
+        "faceLength": -0.02,
+        "jaw": 0.52,
+        "chin": 0.42,
+        "forehead": -1.16,
+        "eyeSize": -0.06,
+        "eyeGap": -0.3,
+        "eyeTilt": 0.5,
+        "browHeight": -1.26,
+        "noseLength": 0.12,
+        "noseWidth": -0.48,
+        "mouthWidth": -0.84,
+        "lips": 0.43
+      },
+      "exag": 0.55,
+      "brow": 0.6,
+      "beard": "none",
+      "skin": "#e3ae87",
+      "hair": "#151112",
+      "hairStyle": "short"
+    }
   },
   {
     "id": "heavy",
@@ -50,8 +71,29 @@ export const PRESETS: Character[] = [
       "name": "가드 파괴",
       "description": "상대 가드의 피해 경감률을 40% 무시한다. 경감률이 50%라면 30%로 적용한다."
     },
-    "hair": { "style": "short", "color": "#141110" },
-    "photo": "faces/heavy.png"
+    "face": {
+      "shape": {
+        "faceWidth": -0.71,
+        "faceLength": -1.46,
+        "jaw": 0.62,
+        "chin": 1.14,
+        "forehead": 0.42,
+        "eyeSize": 0.88,
+        "eyeGap": 0.22,
+        "eyeTilt": -0.62,
+        "browHeight": -0.71,
+        "noseLength": -0.1,
+        "noseWidth": 0.9,
+        "mouthWidth": -0.9,
+        "lips": 1.02
+      },
+      "exag": 0.55,
+      "brow": 0.55,
+      "beard": "full",
+      "skin": "#6c3f28",
+      "hair": "#151112",
+      "hairStyle": "buzz"
+    }
   },
   {
     "id": "winger",
@@ -75,8 +117,29 @@ export const PRESETS: Character[] = [
       "name": "돌파 공격",
       "description": "상대를 향해 0.8초 이상 연속 전진한 직후 시작하는 공격의 피해량이 20% 증가한다. 재사용 대기시간은 4초다."
     },
-    "hair": { "style": "short", "color": "#17120f" },
-    "photo": "faces/winger.png"
+    "face": {
+      "shape": {
+        "faceWidth": 1.58,
+        "faceLength": 1.4,
+        "jaw": -0.18,
+        "chin": 0.02,
+        "forehead": 0.4,
+        "eyeSize": -0.56,
+        "eyeGap": -0.52,
+        "eyeTilt": 0.26,
+        "browHeight": 0.71,
+        "noseLength": 0.26,
+        "noseWidth": -0.18,
+        "mouthWidth": 0.85,
+        "lips": 0.76
+      },
+      "exag": 0.55,
+      "brow": 0.55,
+      "beard": "none",
+      "skin": "#e3ae87",
+      "hair": "#151112",
+      "hairStyle": "short"
+    }
   },
   {
     "id": "spiker",
@@ -100,8 +163,29 @@ export const PRESETS: Character[] = [
       "name": "블로킹 후 반격",
       "description": "가드 성공 후 1초 이내에 시작하는 다음 공격의 준비 시간이 30% 감소한다. 재사용 대기시간은 3초다."
     },
-    "hair": { "style": "long", "color": "#1b1512" },
-    "photo": "faces/spiker.png"
+    "face": {
+      "shape": {
+        "faceWidth": -0.49,
+        "faceLength": -0.43,
+        "jaw": -0.82,
+        "chin": -0.62,
+        "forehead": 0.94,
+        "eyeSize": -0.2,
+        "eyeGap": 0.26,
+        "eyeTilt": 0.4,
+        "browHeight": 1.16,
+        "noseLength": 0.7,
+        "noseWidth": -0.62,
+        "mouthWidth": 0.21,
+        "lips": -1.6
+      },
+      "exag": 0.55,
+      "brow": 0.35,
+      "beard": "none",
+      "skin": "#f0c6a6",
+      "hair": "#2c1e17",
+      "hairStyle": "long"
+    }
   },
   {
     "id": "tower",
@@ -125,8 +209,29 @@ export const PRESETS: Character[] = [
       "name": "접근 저지",
       "description": "공격 적중 시 밀어내는 힘이 50% 증가한다."
     },
-    "hair": { "style": "short", "color": "#15110f" },
-    "photo": "faces/tower.png"
+    "face": {
+      "shape": {
+        "faceWidth": -1.17,
+        "faceLength": -0.3,
+        "jaw": 0.22,
+        "chin": -0.34,
+        "forehead": -0.16,
+        "eyeSize": 0.2,
+        "eyeGap": 0.78,
+        "eyeTilt": -0.64,
+        "browHeight": 0.8,
+        "noseLength": -0.28,
+        "noseWidth": 0.44,
+        "mouthWidth": -0.76,
+        "lips": -0.79
+      },
+      "exag": 0.55,
+      "brow": 0.65,
+      "beard": "none",
+      "skin": "#e3ae87",
+      "hair": "#2c1e17",
+      "hairStyle": "short"
+    }
   },
   {
     "id": "swimmer",
@@ -150,7 +255,28 @@ export const PRESETS: Character[] = [
       "name": "페이스 유지",
       "description": "스태미나가 최대치의 30% 이하가 되면 회복량이 50% 증가하며, 60% 이상으로 회복하면 효과가 종료된다."
     },
-    "hair": { "style": "short", "color": "#1a1512" },
-    "photo": "faces/swimmer.png"
+    "face": {
+      "shape": {
+        "faceWidth": 0.34,
+        "faceLength": 0.8,
+        "jaw": -0.34,
+        "chin": -0.64,
+        "forehead": -0.48,
+        "eyeSize": -0.26,
+        "eyeGap": -0.42,
+        "eyeTilt": 0.06,
+        "browHeight": -0.68,
+        "noseLength": -0.68,
+        "noseWidth": 0.0,
+        "mouthWidth": 1.46,
+        "lips": 0.16
+      },
+      "exag": 0.55,
+      "brow": 0.7,
+      "beard": "none",
+      "skin": "#e3ae87",
+      "hair": "#4b3021",
+      "hairStyle": "short"
+    }
   }
 ];

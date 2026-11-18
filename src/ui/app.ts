@@ -1,6 +1,6 @@
 // 화면 전환과 홈·선수 선택·PvP 대기실
 import { loadRig, type Rig } from '../avatar/rig';
-import { allCharacters, deleteCustom, ensureFace } from '../character/store';
+import { allCharacters, deleteCustom } from '../character/store';
 import { STAT_KEYS, STAT_LABEL, type Character } from '../character/types';
 import { MOVES } from '../core/moves';
 import { makeFighter, STYLES } from '../core/sim';
@@ -8,6 +8,7 @@ import { botLink, cleanCode, hostRoom, joinRoom, type DuelLink } from '../net/ro
 import { creatorScreen } from './creator';
 import { h, toast } from './dom';
 import { duelScreen } from './duel';
+import { thumbnail } from './thumbs';
 import { watchScreen } from './watch';
 
 type Cleanup = (() => void) | void;
@@ -24,7 +25,6 @@ export function show(render: (root: HTMLElement) => Cleanup, flush = false): voi
   cleanup = render(root);
 }
 
-export const thumbOf = (c: Character): string | null => c.thumb || (c.photo ? import.meta.env.BASE_URL + c.photo : null);
 
 /** 경기 전 준비: 몸 모델·동작과 두 선수 얼굴을 불러온다. 진행 상황을 화면에 보여준다 */
 export async function prepare(root: HTMLElement, chars: Character[]): Promise<{ rig: Rig; chars: Character[] }> {
@@ -34,15 +34,9 @@ export async function prepare(root: HTMLElement, chars: Character[]): Promise<{ 
   root.append(overlay);
   try {
     const rigJob = loadRig((done, total) => (bar.style.width = `${(done / total) * 80}%`));
-    const ready: Character[] = [];
-    for (const c of chars) {
-      if (!c.face && c.photo) text.textContent = `${c.name} 얼굴 만드는 중...`;
-      ready.push(await ensureFace(c));
-    }
-    text.textContent = '선수 불러오는 중...';
     const rig = await rigJob;
     bar.style.width = '100%';
-    return { rig, chars: ready };
+    return { rig, chars };
   } finally {
     overlay.remove();
   }
@@ -90,7 +84,8 @@ export function selectScreen(mode: 'watch' | 'pvp', joinCode?: string): void {
       const list = allCharacters();
       grid.replaceChildren(
         ...list.map((c) => {
-          const src = thumbOf(c);
+          const img = h('img', { alt: '' });
+          void thumbnail(c).then((src) => (img.src = src));
           const card = h(
             `div.card${picked.includes(c) || picked.some((p) => p?.id === c.id) ? '.on' : ''}`,
             {
@@ -101,7 +96,7 @@ export function selectScreen(mode: 'watch' | 'pvp', joinCode?: string): void {
                 draw();
               },
             },
-            src ? h('img', { src, alt: '' }) : h('div.noface', '?'),
+            img,
             h('b', c.name),
             h('small', `${c.heightCm}cm · ${c.weightKg}kg`),
           );
@@ -183,7 +178,7 @@ function connectScreen(mine: Character, how: { host?: boolean; join?: string; bo
       body.append(h('button.btn.ghost', { onclick: () => lobbyScreen(mine) }, '돌아가기'));
     };
     (async () => {
-      const me = await ensureFace(mine);
+      const me = mine;
       if (how.bot) {
         const others = allCharacters().filter((c) => c.id !== mine.id);
         return start(botLink(others[Math.floor(Math.random() * others.length)]));

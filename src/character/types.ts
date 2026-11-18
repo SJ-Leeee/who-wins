@@ -1,9 +1,11 @@
 import type { MoveId } from '../core/moves';
+import type { Features } from '../face/features';
 
 export type StatKey = 'stamina' | 'power' | 'attackSpeed' | 'toughness' | 'moveSpeed' | 'reach' | 'defense';
 export type Stats = Record<StatKey, number>;
 export type StyleId = 'infighter' | 'outboxer' | 'counter' | 'kickboxer';
-export type HairStyle = 'short' | 'bald' | 'long';
+export type HairStyle = 'short' | 'buzz' | 'long' | 'bald';
+export type Beard = 'none' | 'stubble' | 'full' | 'mustache';
 
 export const STAT_KEYS: StatKey[] = ['power', 'attackSpeed', 'toughness', 'defense', 'moveSpeed', 'reach', 'stamina'];
 export const STAT_LABEL: Record<StatKey, string> = {
@@ -19,18 +21,20 @@ export const STAT_LABEL: Record<StatKey, string> = {
 export const STAT_BUDGET = 49;
 
 /**
- * 사진에서 만든 얼굴. 전부 문자열이라 그대로 저장·전송할 수 있다.
- * verts: 얼굴 정점 468개 (canonical 좌표, cm × 1000 을 Int16 → base64)
- * tex: 펼친 얼굴 텍스처 (JPEG data URL)
+ * 얼굴: 사진이 아니라 특징값만 담는다. 1KB 남짓이라 그대로 저장·전송한다.
+ * 사진을 올리면 특징을 재서 이 값을 채우고, 사진 자체는 버린다.
  */
 export interface FaceData {
-  verts: string;
-  tex: string;
+  /** 평균 얼굴과 다른 정도 (face/features.ts). 과장 전 값 */
+  shape: Features;
+  /** 캐리커처 과장 0~1 */
+  exag: number;
+  /** 눈썹 굵기 0~1 */
+  brow: number;
+  beard: Beard;
   skin: string;
   hair: string;
   hairStyle: HairStyle;
-  /** 사용한 사진 장수 (정면 1 + 추가 각도) */
-  views: number;
 }
 
 export interface Ability {
@@ -51,13 +55,7 @@ export interface Character {
   style?: StyleId;
   signatureMove?: MoveId;
   ability?: Ability | null;
-  /** 완성된 얼굴. 없으면 photo 로 처음 쓸 때 만든다 */
+  /** 얼굴 특징. 없으면 평균 얼굴 */
   face?: FaceData | null;
-  /** 프리셋용: 사진에서 얼굴을 만들 때 쓸 머리 모양·색 (사진이 얼굴만 잘려 있어 자동으로 못 뽑는다) */
-  hair?: { style: HairStyle; color: string };
-  /** 프리셋용: 얼굴을 만들 정면 사진 주소 */
-  photo?: string;
-  /** 목록에 보여줄 작은 얼굴 그림 (data URL) */
-  thumb?: string;
   custom?: boolean;
 }

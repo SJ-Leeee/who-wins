@@ -1,17 +1,17 @@
-// 선수 한 명의 3D 모습: 공통 몸(리그)을 복제해 키·체형·팔 길이를 반영하고, 사진으로 만든 머리를 얹는다.
+// 선수 한 명의 3D 모습: 공통 몸(리그)을 복제해 키·체형·팔 길이를 반영하고, 얼굴 특징으로 만든 머리를 얹는다.
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { Character, FaceData } from '../character/types';
-import { buildHead, type Head } from '../face/head';
+import { buildHead, DEFAULT_FACE, type Head } from '../face/head';
 import { buildBody, REGION_COUNT } from './body';
 import { findBone, type Rig } from './rig';
+import { outlineMaterial, toonGradient } from './toon';
 
 /** 키 175cm 선수의 화면상 키 */
 export const WORLD_HEIGHT = 2.6;
-/** 머리를 실제 비율보다 키운다 (얼굴이 캐릭터의 전부라 멀리서도 알아보게) */
-const HEAD_SCALE = 1.32;
-const DEFAULT_SKIN = '#c9a184';
-const BODY_GLOW = 0.2;
+/** 머리를 실제 비율보다 키운다 (캐리커처 비율. 얼굴이 캐릭터의 전부라 멀리서도 알아보게) */
+const HEAD_SCALE = 1.5;
+const BODY_GLOW = 0.1;
 
 /** 몸무게·키 → 몸 폭 배율 (BMI 18 ≈ 0.92, 22 ≈ 0.98, 31 ≈ 1.13) */
 export function girthOf(heightCm: number, weightKg: number): number {
@@ -55,7 +55,7 @@ const qTmp = new THREE.Quaternion();
 
 export function createAvatar(rig: Rig, character: Character): Avatar {
   const model = SkeletonUtils.clone(rig.base);
-  const skin = new THREE.Color(character.face?.skin || DEFAULT_SKIN);
+  const skin = new THREE.Color((character.face ?? DEFAULT_FACE).skin);
   const girth = girthOf(character.heightCm, character.weightKg);
   const scale = (WORLD_HEIGHT / rig.rawHeight) * (character.heightCm / 175);
   const mirror = character.stance === 'southpaw';
@@ -96,7 +96,7 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
     geometry.attributes.color.needsUpdate = true;
   };
   paint();
-  const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 });
+  const bodyMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
   // 얼굴 텍스처를 은은하게 밝히는 만큼 몸도 밝힌다 (어두운 경기장에서 얼굴만 떠 보이지 않게).
   // 발광 색 = 정점 색 × emissive 라서 신발은 어둡게, 피부는 피부색으로 빛난다
   bodyMat.emissive.setScalar(BODY_GLOW);
@@ -106,8 +106,13 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
   const bodyMesh = new THREE.SkinnedMesh(geometry, bodyMat);
   bodyMesh.castShadow = true;
   bodyMesh.frustumCulled = false;
-  (src.parent ?? model).add(bodyMesh);
+  // 외곽선: 같은 몸을 조금 부풀린 뒷면 (단위 cm)
+  const lineMat = outlineMaterial(0.55);
+  const lineMesh = new THREE.SkinnedMesh(geometry, lineMat);
+  lineMesh.frustumCulled = false;
+  (src.parent ?? model).add(bodyMesh, lineMesh);
   bodyMesh.bind(src.skeleton, src.bindMatrix);
+  lineMesh.bind(src.skeleton, src.bindMatrix);
 
   const bones: Record<string, THREE.Bone> = {};
   const bone = (name: string) => (bones[name] ??= findBone(model, name));
@@ -122,14 +127,14 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
       headRoot.remove(head.group);
       head.dispose();
     }
-    head = buildHead(face, '#' + skin.getHexString());
+    head = buildHead(face);
     for (const m of head.materials) {
       const mat = m as THREE.MeshStandardMaterial;
       // 어두운 경기장 조명에서도 얼굴이 보이게 사진 자체를 은은하게 밝힌다
       if (mat.map) {
         mat.emissiveMap = mat.map;
         mat.emissive = new THREE.Color(0xffffff);
-        mat.emissiveIntensity = 0.3;
+        mat.emissiveIntensity = 0.1;
       }
     }
     const size = head.box.getSize(new THREE.Vector3());
@@ -139,10 +144,8 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
     // 원래 머리 자리에 맞춘 뒤, 목(뼈 원점)을 기준으로 키운다
     head.group.position.copy(rig.head.center).addScaledVector(center, -k0).multiplyScalar(HEAD_SCALE);
     headRoot.add(head.group);
-    if (face) {
-      skin.set(face.skin);
-      paint();
-    }
+    skin.set((face ?? DEFAULT_FACE).skin);
+    paint();
   };
   setFace(character.face ?? null);
 
@@ -184,6 +187,7 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
       head?.dispose();
       geometry.dispose();
       bodyMat.dispose();
+      lineMat.dispose();
     },
   };
 }
