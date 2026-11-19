@@ -12,6 +12,7 @@ import { KICKS, MOVE_ANIM, type ClipName, type Rig } from '../avatar/rig';
 import type { Character } from '../character/types';
 import { MOVES, type MoveId } from '../core/moves';
 import { makeFighter, STYLES, type Exchange, type Fighter, type FightResult, type Strike } from '../core/sim';
+import { createFx } from './fx';
 import { createSound } from './sound';
 
 export class StageClosed extends Error {
@@ -39,7 +40,7 @@ interface Actor {
   leanVel: number;
   lookW: number;
   snap: { x: number; z: number; vx: number; vz: number };
-  assist: { side: string; at: number; def: Actor; strength: number } | null;
+  assist: { side: 'Left' | 'Right'; at: number; def: Actor; strength: number; kind: 'head' | 'body' | 'block' } | null;
   feet: Record<string, { planted: THREE.Vector3; from: THREE.Vector3; to: THREE.Vector3; t: number }> | null;
 }
 
@@ -169,6 +170,7 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
   composer.addPass(filmPass);
 
   const sound = createSound();
+  const fx = createFx(scene, camera, ui, () => ({ w: W, h: H }));
   const onPointer = () => sound.unlock();
   addEventListener('pointerdown', onPointer);
 
@@ -288,8 +290,10 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
   // anchor: 거리를 좁힐 때 제자리에 서 있는 선수 (null이면 둘 다 움직임)
   const ring = { mid: new THREE.Vector3(), theta: 0, omega: 0.25, d: 2.4, dTarget: 2.4, dRate: 2.5, anchor: null as number | null };
   const axisVec = () => new THREE.Vector3(Math.cos(ring.theta), 0, Math.sin(ring.theta));
+  // 주먹이 상대 얼굴 표면에 닿는 거리. 동작 클립의 손이 뻗는 거리 + 상대 머리 앞면까지 + 머리·글러브 반지름
   function contactDistance(att: Actor, def: Actor, move: MoveId) {
-    return rig.moveInfo[move].reach * att.av.scale * (1 + (att.av.armScale - 1) * 0.6) + rig.idleHeadZ * def.av.scale - 0.05;
+    const surface = KICKS.includes(move) ? 0 : (def.av.headRadius() + att.av.gloveRadius()) * 0.55;
+    return rig.moveInfo[move].reach * att.av.scale * (1 + (att.av.armScale - 1) * 0.6) + rig.idleHeadZ * def.av.scale + surface - 0.05;
   }
   // 탐색 거리: 두 선수 스타일의 평균 (아웃복서는 멀리, 인파이터는 가까이)
   function neutralDistance() {
@@ -432,7 +436,15 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
     b.model.updateMatrixWorld(true);
   }
   // 얼굴 한가운데 (머리를 키웠으므로 목뼈 위치보다 조금 위)
-  const headPos = (f: Actor) => worldPos(f.av.head).add(new THREE.Vector3(0, 0.16 * (f.c.heightCm / 175), 0));
+  const headPos = (f: Actor) => f.av.headCenter(new THREE.Vector3());
+  /** 몸통 캡슐 (엉덩이 → 가슴) 위에서 p 와 가장 가까운 점 */
+  function torsoPoint(f: Actor, p: THREE.Vector3): THREE.Vector3 {
+    const a = worldPos(f.av.bone('Hips')).add(new THREE.Vector3(0, 0.05, 0));
+    const b = worldPos(f.av.bone('Spine2'));
+    const ab = b.clone().sub(a);
+    const t = clamp(p.clone().sub(a).dot(ab) / ab.lengthSq(), 0, 1);
+    return a.addScaledVector(ab, t);
+  }
   // 타격 순간 앞뒤로 손을 상대 머리에 끌어당긴다
   function applyPunchAssist(f: Actor) {
     const a = f.assist;
@@ -444,16 +456,94 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
     }
     const k = easeInOut(clamp(before >= 0 ? 1 - before / 0.14 : 1 + before / 0.1, 0, 1));
     const hand = f.av.bone(a.side + 'Hand');
-    const target = headPos(a.def);
-    // 글러브 반지름만큼 앞에서 멈춤
-    const toMe = worldPos(hand).sub(target).setY(0).normalize();
-    target.addScaledVector(toMe, 0.2).add(new THREE.Vector3(0, -0.05, 0));
-    const goal = worldPos(hand).lerp(target, k * a.strength);
+    const glove = f.av.gloveCenter(a.side, new THREE.Vector3());
+    const gr = f.av.gloveRadius();
+    // 닿을 자리: 얼굴 표면 / 몸통 표면 / 막는 상대 글러브 표면. 글러브 중심이 그 바깥 gr 만큼에 멈춘다
+    let center: THREE.Vector3, radius: number;
+    if (a.kind === 'block') {
+      const l = a.def.av.gloveCenter('Left', new THREE.Vector3()), r = a.def.av.gloveCenter('Right', new THREE.Vector3());
+      center = l.distanceTo(glove) < r.distanceTo(glove) ? l : r;
+      radius = a.def.av.gloveRadius();
+    } else if (a.kind === 'body') {
+      center = torsoPoint(a.def, glove);
+      radius = a.def.av.torsoRadius();
+    } else {
+      center = headPos(a.def);
+      radius = a.def.av.headRadius();
+    }
+    const toMe = glove.clone().sub(center);
+    toMe.y *= 0.4;
+    toMe.normalize();
+    const target = center.clone().addScaledVector(toMe, radius + gr * 0.9);
+    // 손목 뼈를 옮기면 글러브도 같이 옮겨진다
+    const goal = worldPos(hand).lerp(worldPos(hand).add(target.sub(glove)), k * a.strength);
     const upper = f.av.bone(a.side + 'Arm');
     const lower = f.av.bone(a.side + 'ForeArm');
     const pole = worldPos(lower).sub(worldPos(upper).lerp(worldPos(hand), 0.5));
     solveTwoBone(upper, lower, hand, goal, pole, f.model);
   }
+  // 개발용 측정 (?debug): 관통 깊이, 적중 순간 글러브와 표면 사이 거리
+  const debug = new URLSearchParams(location.search).has('debug') ? ((window as any).__fight = { maxPen: 0, pens: [] as number[], contacts: [] as { move: string; result: string; gap: number }[] }) : null;
+  function measurePen(): number {
+    let worst = 0;
+    for (const f of actors) {
+      const other = actors[1 - f.index];
+      for (const side of ['Left', 'Right'] as const) {
+        const push = pushOut(f.av.gloveCenter(side, new THREE.Vector3()), f.av.gloveRadius(), other);
+        if (push) worst = Math.max(worst, push.length() / f.model.scale.y);
+      }
+    }
+    return worst;
+  }
+
+  // ---------- 관통 막기 ----------
+  // 상대의 머리(구)·몸통(캡슐)·글러브(구) 안으로 들어간 내 글러브와 발을 표면 밖으로 밀어낸다 (팔·다리 IK)
+  function pushOut(p: THREE.Vector3, r: number, other: Actor): THREE.Vector3 | null {
+    let worst: THREE.Vector3 | null = null;
+    let depth = 0;
+    const test = (c: THREE.Vector3, R: number) => {
+      const d = p.clone().sub(c);
+      const len = d.length();
+      const over = R + r - len;
+      if (over > depth) {
+        depth = over;
+        worst = d.normalize().multiplyScalar(over);
+      }
+    };
+    test(headPos(other), other.av.headRadius());
+    test(torsoPoint(other, p), other.av.torsoRadius());
+    for (const side of ['Left', 'Right'] as const) test(other.av.gloveCenter(side, new THREE.Vector3()), other.av.gloveRadius() * 0.9);
+    return worst;
+  }
+  function resolveContacts(f: Actor) {
+    const other = actors[1 - f.index];
+    for (const side of ['Left', 'Right'] as const) {
+      const glove = f.av.gloveCenter(side, new THREE.Vector3());
+      const push = pushOut(glove, f.av.gloveRadius(), other);
+      if (!push) continue;
+      const hand = f.av.bone(side + 'Hand');
+      const upper = f.av.bone(side + 'Arm');
+      const lower = f.av.bone(side + 'ForeArm');
+      const pole = worldPos(lower).sub(worldPos(upper).lerp(worldPos(hand), 0.5));
+      solveTwoBone(upper, lower, hand, worldPos(hand).add(push), pole, f.model);
+    }
+    // 발: 발끝·발목·정강이 중간 중 가장 깊이 들어간 만큼 발을 옮긴다
+    const footR = 5 * f.model.scale.y;
+    for (const side of ['Left', 'Right'] as const) {
+      const foot = f.av.bone(side + 'Foot');
+      const pts = [worldPos(f.av.bone(side + 'ToeBase')), worldPos(foot), worldPos(f.av.bone(side + 'Leg')).lerp(worldPos(foot), 0.5)];
+      let best: THREE.Vector3 | null = null;
+      for (const p of pts) {
+        const push = pushOut(p, footR, other);
+        if (push && (!best || push.lengthSq() > best.lengthSq())) best = push;
+      }
+      if (!best) continue;
+      const up = f.av.bone(side + 'UpLeg'), knee = f.av.bone(side + 'Leg');
+      const pole = worldPos(knee).sub(worldPos(up).lerp(worldPos(foot), 0.5));
+      solveTwoBone(up, knee, foot, worldPos(foot).add(best), pole, f.model);
+    }
+  }
+
   // 발 고정: 애니메이션 발이 너무 멀어지면 짧게 한 걸음
   function applyFeet(f: Actor, dt: number) {
     const locked = f.current ? LEG_CLIPS.includes(f.current.getClip().name) : f.loco.idle > 0.7;
@@ -617,7 +707,26 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
     def.av.flash(true);
     setTimeout(() => def.av.flash(false), 90);
     const mv = MOVES[s.move];
-    sound.thud(s.ko ? 1.0 : big ? 0.8 : 0.55);
+    // 맞은 자리: 차기는 발, 주먹은 글러브. 상대 쪽 표면으로 붙인다
+    const kick = KICKS.includes(s.move);
+    const limb = kick ? worldPos(att.av.bone((rig.moveInfo[s.move].limb.startsWith('Left') ? 'Left' : 'Right') + 'Foot')) : att.av.gloveCenter(rig.moveInfo[s.move].limb.startsWith('Left') ? 'Left' : 'Right', new THREE.Vector3());
+    const head = mv.target === 'head';
+    const center = head ? headPos(def) : torsoPoint(def, limb);
+    const dir = center.clone().sub(limb).setY(0).normalize();
+    const point = center.clone().addScaledVector(dir, -(head ? def.av.headRadius() : def.av.torsoRadius()) * 0.9);
+    const power = s.ko ? 1 : clamp(s.dmg / 18, 0.25, 0.95);
+    if (debug) debug.contacts.push({ move: s.move, result: 'hit', gap: Math.round(((limb.distanceTo(center) - (head ? def.av.headRadius() : def.av.torsoRadius()) - (kick ? 0 : att.av.gloveRadius())) / att.model.scale.y) * 10) / 10 });
+    fx.hit(point, dir, power, head ? 'head' : 'body');
+    sound.hit(head ? 'head' : 'body', 0.6 + 0.4 * power);
+    if (s.ko) sound.thud(1.0);
+    // 얼굴이 맞은 방향으로 찌그러졌다 돌아온다. 맷집이 약할수록 더
+    if (head) def.av.squash(dir, (2.2 + 3.2 * power) / def.p.chin);
+    // 휴대폰 진동 (지원하는 기기만)
+    try {
+      navigator.vibrate?.(s.ko ? [60, 40, 120] : big ? 45 : 20);
+    } catch {
+      /* 진동 불가 */
+    }
     if (big) sound.crowd(s.ko ? 0.45 : 0.22, s.ko ? 3.0 : 1.4);
     // 머리 꺾임은 살짝만 덧씌움 (실제 반응은 피격 동작이 맡음). 맷집이 약하면 더 꺾임
     const sideDir = Math.random() < 0.5 ? 1 : -1;
@@ -630,7 +739,8 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
     } else {
       def.snap.vx -= (big ? 8 : 6) * soft;
     }
-    def.leanVel -= (big ? 3 : 2) * soft;
+    // 밀려나기: 세게 맞을수록 크게
+    def.leanVel -= (big ? 4.5 : 2.5) * soft;
     if (!s.ko) {
       // 맞은 곳과 세기에 따라 다른 피격 동작
       const react = mv.target === 'body' ? 'bodyhit' : big || mv.heavy ? 'bighit' : 'hit';
@@ -675,8 +785,9 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
       att.leanVel += 1.2;
       const toImpact = (info.t - from) / spd;
       // 머리를 노리는 주먹은 맞는 순간 손을 얼굴로 끌어당긴다
-      if (!KICKS.includes(s.move) && mv.target === 'head' && s.result !== 'slip') {
-        att.assist = { side: info.limb.startsWith('Left') ? 'Left' : 'Right', at: gameTime + toImpact, def, strength: s.result === 'hit' ? 1 : 0.6 };
+      if (!KICKS.includes(s.move) && s.result !== 'slip') {
+        const kind = s.result === 'block' ? 'block' : mv.target === 'body' ? 'body' : 'head';
+        att.assist = { side: info.limb.startsWith('Left') ? 'Left' : 'Right', at: gameTime + toImpact, def, strength: 1, kind };
       }
       if (s.ability && !replay) abilityCaption(att, s.ability);
       if (s.result === 'slip') {
@@ -692,8 +803,13 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
         await sleep(Math.min(0.2, toImpact));
         def.leanVel -= 1.5;
         def.snap.vx -= 2;
-        cam.shake = 0.2;
-        sound.thud(0.3);
+        cam.shake = 0.25;
+        freezeLeft = 0.04;
+        sound.hit('block', 0.7);
+        {
+          const g = att.assist ? att.av.gloveCenter(att.assist.side, new THREE.Vector3()) : headPos(def);
+          fx.hit(g, g.clone().sub(headPos(att)).setY(0).normalize(), 0.4, 'block');
+        }
         if (!replay) {
           def.hp -= s.dmg;
           updateHud();
@@ -914,6 +1030,7 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
       removeEventListener('pointerdown', onPointer);
       observer.disconnect();
       sound.close();
+      fx.dispose();
       for (const f of actors) f.av.dispose();
       composer.dispose();
       renderer.dispose();
@@ -948,11 +1065,23 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
       f.model.updateMatrixWorld(true);
     }
     if (!tapeMode) separateBodies();
+    // 머리 위치를 먼저 맞춰 둔다 (주먹 보정·관통 막기가 머리 위치를 쓴다. 팔·다리 IK 는 머리를 움직이지 않는다)
+    for (const f of actors) {
+      f.av.tick(dt);
+      f.av.syncHead();
+    }
     for (const f of actors) applyPunchAssist(f);
     for (const f of actors) applyFeet(f, dt);
+    if (!tapeMode) for (const f of actors) resolveContacts(f);
     for (const f of actors) {
       f.model.updateMatrixWorld(true);
       f.av.syncHead();
+    }
+    fx.update(dt);
+    if (debug && !tapeMode) {
+      const pen = measurePen();
+      debug.maxPen = Math.max(debug.maxPen, pen);
+      if (pen > 0.5) debug.pens.push(Math.round(pen * 10) / 10);
     }
     autoCut();
     updateCamera(realDt);

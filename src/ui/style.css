@@ -153,3 +153,5 @@ button { cursor: pointer; }
 .feature small { color: var(--dim); font-size: 11px; text-align: center; }
 .feature input { width: 100%; accent-color: var(--neon); }
 .swatches { flex-wrap: wrap; }
+.fx-word { position: absolute; transform: translate(-50%, -50%) rotate(var(--tilt, 0deg)); font-weight: 900; font-style: italic; letter-spacing: -1px; -webkit-text-stroke: 3px #111; paint-order: stroke fill; text-shadow: 0 3px 0 #111; pointer-events: none; animation: fxWord 0.7s ease-out forwards; white-space: nowrap; }
+@keyframes fxWord { 0% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tilt)) scale(0.4); } 15% { opacity: 1; transform: translate(-50%, -60%) rotate(var(--tilt)) scale(1.25); } 30% { transform: translate(-50%, -65%) rotate(var(--tilt)) scale(1); } 100% { opacity: 0; transform: translate(-50%, -95%) rotate(var(--tilt)) scale(1); } }

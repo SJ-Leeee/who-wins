@@ -47,6 +47,18 @@ export interface Avatar {
   /** 머리를 목뼈 위치로 옮긴다. 그 프레임의 뼈 보정이 모두 끝난 뒤에 부른다 */
   syncHead(): void;
   setFace(face: FaceData | null): void;
+  /** 충돌용: 머리 중심(월드). syncHead 뒤에 정확하다 */
+  headCenter(out: THREE.Vector3): THREE.Vector3;
+  /** 충돌용 반지름 (월드 단위) */
+  headRadius(): number;
+  gloveRadius(): number;
+  torsoRadius(): number;
+  /** 글러브 중심 (손목 뼈보다 주먹 쪽으로 나가 있다) */
+  gloveCenter(side: 'Left' | 'Right', out: THREE.Vector3): THREE.Vector3;
+  /** 맞은 방향(월드)으로 얼굴이 눌렸다가 튀어나온다 */
+  squash(dirWorld: THREE.Vector3, amount: number): void;
+  /** 눌림 스프링 진행. 매 프레임 */
+  tick(dt: number): void;
   addTo(scene: THREE.Object3D): void;
   dispose(): void;
 }
@@ -122,6 +134,9 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
   // 머리: 뼈에 직접 붙이지 않는다 (몸 폭 배율·좌우 반전이 얼굴을 찌그러뜨리지 않게). 매 프레임 위치와 방향만 따라간다
   const headRoot = new THREE.Group();
   let head: Head | null = null;
+  /** 머리 중심·반지름 (headRoot 기준) */
+  const headLocal = { c: new THREE.Vector3(), r: 1 };
+  const sq = { x: 0, v: 0, axis: new THREE.Vector3(0, 0, 1) };
   const setFace = (face: FaceData | null) => {
     if (head) {
       headRoot.remove(head.group);
@@ -144,6 +159,9 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
     // 원래 머리 자리에 맞춘 뒤, 목(뼈 원점)을 기준으로 키운다
     head.group.position.copy(rig.head.center).addScaledVector(center, -k0).multiplyScalar(HEAD_SCALE);
     headRoot.add(head.group);
+    headLocal.c.copy(center).multiplyScalar(k0 * HEAD_SCALE).add(head.group.position);
+    // 머리는 위아래로 긴 타원이라, 주먹이 닿는 옆·앞 방향 반지름을 쓴다
+    headLocal.r = ((size.x + size.z) / 4) * k0 * HEAD_SCALE * 0.92;
     skin.set((face ?? DEFAULT_FACE).skin);
     paint();
   };
@@ -170,7 +188,37 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
       if (mirror) q.set(q.x, -q.y, -q.z, q.w);
       // 모델은 항상 장면 바로 아래에 둔다 (부모 변환 없음)
       headRoot.quaternion.copy(model.quaternion).multiply(q);
-      headRoot.scale.setScalar(model.scale.y);
+      // 눌림: 맞은 축으로 납작해지고 나머지 축으로 퍼진다 (만화식 찌그러짐)
+      const base = model.scale.y;
+      const a = sq.axis;
+      headRoot.scale.set(base * (1 - sq.x * a.x + 0.45 * sq.x * (1 - a.x)), base * (1 - sq.x * a.y + 0.45 * sq.x * (1 - a.y)), base * (1 - sq.x * a.z + 0.45 * sq.x * (1 - a.z)));
+    },
+    headCenter(out) {
+      return headRoot.localToWorld(out.copy(headLocal.c));
+    },
+    headRadius() {
+      return headLocal.r * model.scale.y;
+    },
+    gloveRadius() {
+      return 7.4 * model.scale.y;
+    },
+    torsoRadius() {
+      return 12.5 * girth * model.scale.y;
+    },
+    gloveCenter(side, out) {
+      const hand = bone(side + 'Hand').getWorldPosition(out);
+      const fore = bone(side + 'ForeArm').getWorldPosition(new THREE.Vector3());
+      return hand.addScaledVector(hand.clone().sub(fore).normalize(), 6.2 * model.scale.y);
+    },
+    squash(dirWorld, amount) {
+      const local = dirWorld.clone().applyQuaternion(headRoot.quaternion.clone().invert()).normalize();
+      sq.axis.set(Math.abs(local.x), Math.abs(local.y), Math.abs(local.z));
+      sq.v += amount;
+    },
+    tick(dt) {
+      // 단단한 스프링: 0.3초 안에 두세 번 출렁이고 멈춘다
+      sq.v += (-sq.x * 420 - sq.v * 16) * dt;
+      sq.x = Math.max(-0.35, Math.min(0.45, sq.x + sq.v * dt));
     },
     flash(on) {
       on ? bodyMat.emissive.setRGB(1.6, 0.25, 0) : bodyMat.emissive.setScalar(BODY_GLOW);
