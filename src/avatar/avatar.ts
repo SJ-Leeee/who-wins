@@ -221,7 +221,7 @@ export function createAvatar(rig: Rig, character: Character): Avatar {
       sq.x = Math.max(-0.35, Math.min(0.45, sq.x + sq.v * dt));
     },
     flash(on) {
-      on ? bodyMat.emissive.setRGB(1.6, 0.25, 0) : bodyMat.emissive.setScalar(BODY_GLOW);
+      on ? bodyMat.emissive.setRGB(0.7, 0.12, 0.05) : bodyMat.emissive.setScalar(BODY_GLOW);
     },
     setFace,
     addTo(scene) {

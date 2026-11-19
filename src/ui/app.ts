@@ -52,9 +52,9 @@ export function homeScreen(): void {
         'div.modes',
         mode('결과 보기', '두 선수를 고르면 100판을 돌리고 대표 한 판을 보여줍니다', () => selectScreen('watch'), true),
         mode('PvP 대전', '친구와 1:1. 매 라운드 동시에 행동을 고르는 심리전', () => selectScreen('pvp'), true),
-        mode('내 선수 만들기', '내 사진 몇 장으로 얼굴을 만들어 링에 올립니다', () => creatorScreen(() => homeScreen())),
+        mode('내 선수 만들기', '얼굴 특징으로 나를 닮은 캐리커처 선수를 만듭니다', () => creatorScreen(() => homeScreen())),
       ),
-      h('p.hint', '실존 인물의 수치는 재미로 만든 추정치입니다.'),
+      h('p.hint', '모든 선수는 가상 인물입니다. 사진은 특징을 읽는 데만 쓰고 저장하지 않습니다.'),
     );
   });
 }

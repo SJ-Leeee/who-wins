@@ -40,7 +40,7 @@ interface Actor {
   leanVel: number;
   lookW: number;
   snap: { x: number; z: number; vx: number; vz: number };
-  assist: { side: 'Left' | 'Right'; at: number; def: Actor; strength: number; kind: 'head' | 'body' | 'block' } | null;
+  assist: { side: 'Left' | 'Right'; limb: 'hand' | 'foot'; at: number; def: Actor; strength: number; kind: 'head' | 'body' | 'block' } | null;
   feet: Record<string, { planted: THREE.Vector3; from: THREE.Vector3; to: THREE.Vector3; t: number }> | null;
 }
 
@@ -150,7 +150,8 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), 0.28, 0.4, 0.6));
+  // 블룸은 타격 섬광 같은 아주 밝은 것만 (흰 트렁크·밝은 피부가 번지지 않게)
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), 0.22, 0.4, 0.9));
   composer.addPass(new OutputPass());
   // 마지막 화면 처리: 가장자리를 어둡게(비네팅) + 아주 약한 필름 입자
   const filmPass = new ShaderPass({
@@ -290,9 +291,10 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
   // anchor: 거리를 좁힐 때 제자리에 서 있는 선수 (null이면 둘 다 움직임)
   const ring = { mid: new THREE.Vector3(), theta: 0, omega: 0.25, d: 2.4, dTarget: 2.4, dRate: 2.5, anchor: null as number | null };
   const axisVec = () => new THREE.Vector3(Math.cos(ring.theta), 0, Math.sin(ring.theta));
-  // 주먹이 상대 얼굴 표면에 닿는 거리. 동작 클립의 손이 뻗는 거리 + 상대 머리 앞면까지 + 머리·글러브 반지름
+  // 주먹이 상대 표면에 닿는 거리. 동작 클립의 손이 뻗는 거리 + 상대 머리 앞면까지 + 맞는 부위(머리·몸통)·글러브 반지름
   function contactDistance(att: Actor, def: Actor, move: MoveId) {
-    const surface = KICKS.includes(move) ? 0 : (def.av.headRadius() + att.av.gloveRadius()) * 0.55;
+    const target = MOVES[move].target === 'body' ? def.av.torsoRadius() : def.av.headRadius();
+    const surface = KICKS.includes(move) ? 0 : (target + att.av.gloveRadius()) * 0.55;
     return rig.moveInfo[move].reach * att.av.scale * (1 + (att.av.armScale - 1) * 0.6) + rig.idleHeadZ * def.av.scale + surface - 0.05;
   }
   // 탐색 거리: 두 선수 스타일의 평균 (아웃복서는 멀리, 인파이터는 가까이)
@@ -445,19 +447,24 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
     const t = clamp(p.clone().sub(a).dot(ab) / ab.lengthSq(), 0, 1);
     return a.addScaledVector(ab, t);
   }
-  // 타격 순간 앞뒤로 손을 상대 머리에 끌어당긴다
+  /** 발등 (차기가 닿는 곳): 발목과 발끝 사이 */
+  const instep = (f: Actor, side: 'Left' | 'Right') => worldPos(f.av.bone(side + 'Foot')).lerp(worldPos(f.av.bone(side + 'ToeBase')), 0.55);
+  // 타격 순간 앞뒤로 글러브(차기는 발등)를 상대 표면에 끌어당긴다
   function applyPunchAssist(f: Actor) {
     const a = f.assist;
     if (!a) return;
     const before = a.at - gameTime;
-    if (before > 0.14 || before < -0.1) {
+    // 차기는 다리가 길게 휘둘러져서 더 일찍부터 끌어당긴다
+    const lead = a.limb === 'foot' ? 0.2 : 0.14;
+    if (before > lead || before < -0.1) {
       if (before < -0.1) f.assist = null;
       return;
     }
-    const k = easeInOut(clamp(before >= 0 ? 1 - before / 0.14 : 1 + before / 0.1, 0, 1));
-    const hand = f.av.bone(a.side + 'Hand');
-    const glove = f.av.gloveCenter(a.side, new THREE.Vector3());
-    const gr = f.av.gloveRadius();
+    const k = easeInOut(clamp(before >= 0 ? 1 - before / lead : 1 + before / 0.1, 0, 1));
+    const foot = a.limb === 'foot';
+    const hand = f.av.bone(a.side + (foot ? 'Foot' : 'Hand'));
+    const glove = foot ? instep(f, a.side) : f.av.gloveCenter(a.side, new THREE.Vector3());
+    const gr = foot ? 5 * f.model.scale.y : f.av.gloveRadius();
     // 닿을 자리: 얼굴 표면 / 몸통 표면 / 막는 상대 글러브 표면. 글러브 중심이 그 바깥 gr 만큼에 멈춘다
     let center: THREE.Vector3, radius: number;
     if (a.kind === 'block') {
@@ -477,8 +484,8 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
     const target = center.clone().addScaledVector(toMe, radius + gr * 0.9);
     // 손목 뼈를 옮기면 글러브도 같이 옮겨진다
     const goal = worldPos(hand).lerp(worldPos(hand).add(target.sub(glove)), k * a.strength);
-    const upper = f.av.bone(a.side + 'Arm');
-    const lower = f.av.bone(a.side + 'ForeArm');
+    const upper = f.av.bone(a.side + (foot ? 'UpLeg' : 'Arm'));
+    const lower = f.av.bone(a.side + (foot ? 'Leg' : 'ForeArm'));
     const pole = worldPos(lower).sub(worldPos(upper).lerp(worldPos(hand), 0.5));
     solveTwoBone(upper, lower, hand, goal, pole, f.model);
   }
@@ -603,7 +610,10 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
       const me = actors[shot === 'ots0' ? 0 : 1];
       const other = actors[1 - me.index];
       const toOther = other.model.position.clone().sub(me.model.position).normalize();
-      return { pos: me.model.position.clone().addScaledVector(toOther, -5.5).addScaledVector(perp, 1.9).setY(2.86), look: headPos(other).add(new THREE.Vector3(0, -0.5, 0)), fov: 30 };
+      // 앞 선수가 맞는 장면을 가리지 않게: 더 멀리, 더 옆으로, 둘 중 큰 선수의 머리보다 높이
+      const top = Math.max(headPos(me).y, headPos(other).y);
+      const look = headPos(other).lerp(headPos(me), 0.35).add(new THREE.Vector3(0, -0.45, 0));
+      return { pos: me.model.position.clone().addScaledVector(toOther, -7.5).addScaledVector(perp, 3.6).setY(top + 0.5), look, fov: 30 };
     }
     if (shot === 'face0' || shot === 'face1') {
       const me = actors[shot === 'face0' ? 0 : 1];
@@ -709,13 +719,13 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
     const mv = MOVES[s.move];
     // 맞은 자리: 차기는 발, 주먹은 글러브. 상대 쪽 표면으로 붙인다
     const kick = KICKS.includes(s.move);
-    const limb = kick ? worldPos(att.av.bone((rig.moveInfo[s.move].limb.startsWith('Left') ? 'Left' : 'Right') + 'Foot')) : att.av.gloveCenter(rig.moveInfo[s.move].limb.startsWith('Left') ? 'Left' : 'Right', new THREE.Vector3());
+    const limb = kick ? instep(att, rig.moveInfo[s.move].limb.startsWith('Left') ? 'Left' : 'Right') : att.av.gloveCenter(rig.moveInfo[s.move].limb.startsWith('Left') ? 'Left' : 'Right', new THREE.Vector3());
     const head = mv.target === 'head';
     const center = head ? headPos(def) : torsoPoint(def, limb);
     const dir = center.clone().sub(limb).setY(0).normalize();
     const point = center.clone().addScaledVector(dir, -(head ? def.av.headRadius() : def.av.torsoRadius()) * 0.9);
     const power = s.ko ? 1 : clamp(s.dmg / 18, 0.25, 0.95);
-    if (debug) debug.contacts.push({ move: s.move, result: 'hit', gap: Math.round(((limb.distanceTo(center) - (head ? def.av.headRadius() : def.av.torsoRadius()) - (kick ? 0 : att.av.gloveRadius())) / att.model.scale.y) * 10) / 10 });
+    if (debug) debug.contacts.push({ move: s.move, result: 'hit', gap: Math.round(((limb.distanceTo(center) - (head ? def.av.headRadius() : def.av.torsoRadius()) - (kick ? 5 * att.model.scale.y : att.av.gloveRadius())) / att.model.scale.y) * 10) / 10 });
     fx.hit(point, dir, power, head ? 'head' : 'body');
     sound.hit(head ? 'head' : 'body', 0.6 + 0.4 * power);
     if (s.ko) sound.thud(1.0);
@@ -785,9 +795,9 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
       att.leanVel += 1.2;
       const toImpact = (info.t - from) / spd;
       // 머리를 노리는 주먹은 맞는 순간 손을 얼굴로 끌어당긴다
-      if (!KICKS.includes(s.move) && s.result !== 'slip') {
+      if (s.result !== 'slip') {
         const kind = s.result === 'block' ? 'block' : mv.target === 'body' ? 'body' : 'head';
-        att.assist = { side: info.limb.startsWith('Left') ? 'Left' : 'Right', at: gameTime + toImpact, def, strength: 1, kind };
+        att.assist = { side: info.limb.startsWith('Left') ? 'Left' : 'Right', limb: KICKS.includes(s.move) ? 'foot' : 'hand', at: gameTime + toImpact, def, strength: 1, kind };
       }
       if (s.ability && !replay) abilityCaption(att, s.ability);
       if (s.result === 'slip') {
@@ -1072,7 +1082,8 @@ export function createStage(container: HTMLElement, rig: Rig, characters: [Chara
     }
     for (const f of actors) applyPunchAssist(f);
     for (const f of actors) applyFeet(f, dt);
-    if (!tapeMode) for (const f of actors) resolveContacts(f);
+    // 한 번 밀어내면 다른 충돌체(머리 → 몸통) 안으로 들어갈 수 있어 두 번 반복한다
+    if (!tapeMode) for (let pass = 0; pass < 2; pass++) for (const f of actors) resolveContacts(f);
     for (const f of actors) {
       f.model.updateMatrixWorld(true);
       f.av.syncHead();
