@@ -154,10 +154,28 @@ export function drawFace(face: FaceData): HTMLCanvasElement {
   g.strokeStyle = mixHex(lipColor, '#000000', 0.25);
   g.lineWidth = S * 0.003;
   g.stroke();
+  // 벌린 입: 입술 사이를 아래로 벌려 입속과 윗니를 그린다 (양 끝은 붙어 있고 가운데가 가장 크게 벌어진다)
+  const open = face.mouth ?? 0;
+  const seam = LIPS_SEAM.map(at);
+  if (open > 0.05) {
+    const lower = seam.map(([x, y], i): P => [x, y + Math.sin((Math.PI * i) / (seam.length - 1)) * open * S * 0.05]);
+    g.save();
+    path(g, [...seam, ...lower.slice(1, -1).reverse()]);
+    g.fillStyle = '#4a1716';
+    g.fill();
+    g.clip();
+    g.fillStyle = '#fbf8f2';
+    g.beginPath();
+    g.moveTo(seam[0][0], seam[0][1]);
+    for (const [x, y] of seam) g.lineTo(x, y);
+    for (let i = seam.length - 1; i >= 0; i--) g.lineTo(seam[i][0], seam[i][1] + (lower[i][1] - seam[i][1]) * 0.55);
+    g.fill();
+    g.restore();
+  }
   g.strokeStyle = '#3a1c19';
   g.lineWidth = S * 0.006;
   g.lineCap = 'round';
-  path(g, LIPS_SEAM.map(at), false);
+  path(g, seam, false);
   g.stroke();
   if (face.beard === 'mustache') {
     const upper = LIPS_OUTER.slice(0, 11).map(at).map(([x, y]): P => [x, y - S * 0.022]);

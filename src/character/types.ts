@@ -27,10 +27,14 @@ export const STAT_BUDGET = 49;
 export interface FaceData {
   /** 평균 얼굴과 다른 정도 (face/features.ts). 과장 전 값 */
   shape: Features;
+  /** 세부 윤곽: 특징값으로 설명되지 않는 나머지 차이 (base64, 1.9KB). 사진에서 읽었을 때만 있다 */
+  detail?: string;
   /** 캐리커처 과장 0~1 */
   exag: number;
   /** 눈썹 굵기 0~1 */
   brow: number;
+  /** 입 벌림 0~1 (웃으면 이가 보인다) */
+  mouth?: number;
   beard: Beard;
   skin: string;
   hair: string;

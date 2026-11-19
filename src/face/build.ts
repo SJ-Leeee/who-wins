@@ -1,28 +1,23 @@
 // 사진 → 얼굴 특징. 사진은 특징을 재는 데만 쓰고 저장하지 않는다.
 // 여러 각도 사진이 있으면 합쳐서 코 높이·턱 깊이를 더 정확히 잰다.
 import type { Beard, FaceData, HairStyle } from '../character/types';
-import { FEATURE_KEYS, FEATURE_LIMIT, measure, type Features } from './features';
-import { alignView, fuseViews, type ViewFit } from './fit';
+import { PHOTO_BIAS } from './bias';
+import { encodeDetail, measure, residual, type Features } from './features';
+import { alignView, fuseViews, N_VERTS, type ViewFit } from './fit';
 import { detectFace, type Detection } from './landmarker';
 import { HAIR_COLORS, nearest, SKIN_TONES } from './palette';
-
-/**
- * 사진 랜드마크는 기준 얼굴 모델과 원래 조금 다르게 잡힌다 (코 폭·눈꼬리 등이 누구든 한쪽으로 치우침).
- * 사진 6장에서 잰 평균을 "평균 얼굴"로 빼고, 흩어진 정도로 나눠 특징값 ±1 이 "눈에 띄게 다름"이 되게 맞춘다.
- * 표본이 적어 대략적인 값이다. 사진이 더 모이면 다시 잰다.
- */
-const PHOTO_MEAN: Features = {faceWidth: -0.77, faceLength: 0.29, jaw: 0.33, chin: -0.29, forehead: -0.62, eyeSize: 0.83, eyeGap: -0.12, eyeTilt: 0.47, browHeight: -0.57, noseLength: -0.45, noseWidth: 1.78, mouthWidth: 1.16, lips: 0.49};
-const PHOTO_SD: Features = {faceWidth: 1.15, faceLength: 1.58, jaw: 0.5, chin: 0.5, forehead: 0.5, eyeSize: 0.5, eyeGap: 0.5, eyeTilt: 0.5, browHeight: 0.69, noseLength: 0.5, noseWidth: 0.5, mouthWidth: 0.92, lips: 0.58};
-
-function calibrate(raw: Features): Features {
-  return Object.fromEntries(FEATURE_KEYS.map((k) => [k, Math.max(-FEATURE_LIMIT, Math.min(FEATURE_LIMIT, Math.round(((raw[k] - PHOTO_MEAN[k]) / PHOTO_SD[k]) * 100) / 100))])) as Features;
-}
 
 export type ImageLike = HTMLImageElement | HTMLCanvasElement | ImageBitmap;
 
 /** 사진 분석 결과 (사진 자체는 들어 있지 않다) */
 export interface FaceScan {
   shape: Features;
+  /** 세부 윤곽 (features.ts encodeDetail) */
+  detail: string;
+  /** 사진에서 읽은 눈썹 굵기 0~1 */
+  brow: number;
+  /** 입 벌림 0~1 */
+  mouth: number;
   skin: string;
   hair: string;
   beard: Beard;
@@ -103,6 +98,51 @@ function beardOf(det: Detection, skin: RGB): Beard {
   return ratio < 0.62 ? 'full' : ratio < 0.8 ? 'stubble' : 'none';
 }
 
+const px = (det: Detection, i: number): [number, number] => [det.uv[i * 2] * det.source.width, det.uv[i * 2 + 1] * det.source.height];
+
+function lumAt(det: Detection, x: number, y: number): number | null {
+  const g = det.source.getContext('2d', { willReadFrequently: true })!;
+  const xi = Math.round(x), yi = Math.round(y);
+  if (xi < 1 || yi < 1 || xi > det.source.width - 2 || yi > det.source.height - 2) return null;
+  const d = g.getImageData(xi - 1, yi - 1, 3, 3).data;
+  let s = 0;
+  for (let k = 0; k < d.length; k += 4) s += lum([d[k], d[k + 1], d[k + 2]]);
+  return s / 9;
+}
+
+/**
+ * 눈썹 굵기: 눈 위에서 눈썹 쪽으로 올라가며 밝기를 잰다 (눈 위 0 → 눈썹 아래 경계 1).
+ * 눈과 눈썹 사이 피부(0.3~0.8)를 기준으로, 눈썹 구간(0.8~1.7)에서 확실히 어두운 칸의 비율이 굵기다.
+ * 볼이 아니라 바로 옆 피부와 비교해야 조명 차이에 덜 흔들린다. 안경테가 걸리면 굵게 나온다
+ */
+function browOf(det: Detection): number {
+  const fracs: number[] = [];
+  for (const [eye, mid] of [[159, 52], [386, 282]] as const) {
+    const e = px(det, eye), m = px(det, mid);
+    const at = (t: number) => lumAt(det, e[0] + (m[0] - e[0]) * t, e[1] + (m[1] - e[1]) * t);
+    const ref = Math.max(...[0.3, 0.4, 0.5, 0.6, 0.7, 0.8].map(at).filter((v): v is number => v !== null));
+    if (!Number.isFinite(ref)) continue;
+    let dark = 0, total = 0;
+    for (let t = 0.8; t <= 1.71; t += 0.1) {
+      const l = at(t);
+      if (l === null) continue;
+      total++;
+      if (l < ref * 0.72) dark++;
+    }
+    if (total) fracs.push(dark / total);
+  }
+  if (!fracs.length) return 0.5;
+  const f = fracs.reduce((a, b) => a + b, 0) / fracs.length;
+  return Math.round(Math.max(0, Math.min(1, (f - 0.25) / 0.75)) * 100) / 100;
+}
+
+/** 입 벌림: 윗입술 안쪽(13)과 아랫입술 안쪽(14) 사이를 입술 전체 높이와 비교 */
+function mouthOf(p: Float32Array): number {
+  const d = (a: number, b: number) => Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]);
+  const gap = d(13, 14) / Math.max(1e-3, d(0, 17));
+  return Math.round(Math.max(0, Math.min(1, (gap - 0.15) / 0.35)) * 100) / 100;
+}
+
 /** 사진들을 분석한다. 얼굴을 하나도 못 찾으면 null */
 export async function scanFaces(images: ImageLike[]): Promise<FaceScan | null> {
   const found: { fit: ViewFit; det: Detection; input: number }[] = [];
@@ -121,8 +161,15 @@ export async function scanFaces(images: ImageLike[]): Promise<FaceScan | null> {
   const front = found[0].det;
   const skinRgb = trimmedMean(SKIN_POINTS.map((i) => patch(front, i)).filter((c): c is RGB => !!c)) ?? [220, 175, 140];
   const hairRgb = hairSample(front);
+  // 사진 랜드마크의 공통 치우침을 빼서 "그 사람만의 차이"만 남긴다
+  const fused = fuseViews(found.map((v) => v.fit));
+  for (let i = 0; i < N_VERTS * 3; i++) fused[i] -= PHOTO_BIAS[i];
+  const shape = measure(fused);
   return {
-    shape: calibrate(measure(fuseViews(found.map((v) => v.fit)))),
+    shape,
+    detail: encodeDetail(residual(fused, shape)),
+    brow: browOf(front),
+    mouth: mouthOf(fused),
     skin: nearest(skinRgb, SKIN_TONES),
     hair: hairRgb ? nearest(hairRgb, HAIR_COLORS) : HAIR_COLORS[1],
     beard: beardOf(front, skinRgb),
@@ -131,6 +178,6 @@ export async function scanFaces(images: ImageLike[]): Promise<FaceScan | null> {
   };
 }
 
-export function faceFromScan(scan: FaceScan, opt: { exag?: number; brow?: number; hairStyle?: HairStyle } = {}): FaceData {
-  return { shape: scan.shape, exag: opt.exag ?? 0.5, brow: opt.brow ?? 0.5, beard: scan.beard, skin: scan.skin, hair: scan.hair, hairStyle: opt.hairStyle ?? 'short' };
+export function faceFromScan(scan: FaceScan, exag = 0.6): FaceData {
+  return { shape: scan.shape, detail: scan.detail, exag, brow: scan.brow, mouth: scan.mouth, beard: scan.beard, skin: scan.skin, hair: scan.hair, hairStyle: 'short' };
 }

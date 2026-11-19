@@ -2,7 +2,7 @@
 // - 측정: 사진에서 뽑은 랜드마크(기준 얼굴 좌표계로 정렬한 468점)를 재서 특징값으로 바꾼다
 // - 변형: 기준 얼굴을 특징값만큼 늘리고 줄여 그 사람 얼굴형을 만든다. 과장(exag)만큼 키워서 캐리커처가 된다
 // 특징값 0 = 평균 얼굴. ±1 이 대략 "눈에 띄게 다름". 측정은 변형의 역함수가 되도록 맞춰 둔다 (measure(deform(p)) ≈ p).
-import { CANON_POS } from './canonical';
+import { CANON_POS, CANON_TRI } from './canonical';
 import { N_VERTS, similarity } from './fit';
 
 export const FEATURE_KEYS = ['faceWidth', 'faceLength', 'jaw', 'chin', 'forehead', 'eyeSize', 'eyeGap', 'eyeTilt', 'browHeight', 'noseLength', 'noseWidth', 'mouthWidth', 'lips'] as const;
@@ -227,4 +227,80 @@ export function measure(p: Float32Array): Features {
   }
   for (const k of FEATURE_KEYS) f[k] = Math.max(-FEATURE_LIMIT, Math.min(FEATURE_LIMIT, f[k]));
   return f;
+}
+
+// ---------- 세부 윤곽: 13개 특징으로 설명되지 않는 나머지 차이 ----------
+// 눈매·턱선 곡선·눈썹 모양처럼 그 사람만의 윤곽. 점마다 생기는 측정 잡음은 이웃끼리 평균 내 다듬는다.
+// 1바이트(0.03cm 단위)로 줄여 base64 로 저장한다 (468 × 3 = 1404바이트).
+
+const DETAIL_STEP = 0.03;
+let neighborCache: number[][] | null = null;
+function neighbors(): number[][] {
+  if (neighborCache) return neighborCache;
+  const sets = Array.from({ length: N_VERTS }, () => new Set<number>());
+  for (let i = 0; i < CANON_TRI.length; i += 3) {
+    const t = [CANON_TRI[i], CANON_TRI[i + 1], CANON_TRI[i + 2]];
+    for (let k = 0; k < 3; k++) {
+      sets[t[k]].add(t[(k + 1) % 3]);
+      sets[t[k]].add(t[(k + 2) % 3]);
+    }
+  }
+  neighborCache = sets.map((s) => [...s]);
+  return neighborCache;
+}
+
+/** 이웃 점과 평균 내기를 n 번 (높은 주파수 잡음 제거) */
+export function smoothField(d: Float32Array, n: number): Float32Array {
+  const nb = neighbors();
+  let cur = d;
+  for (let it = 0; it < n; it++) {
+    const next = new Float32Array(cur.length);
+    for (let i = 0; i < N_VERTS; i++) {
+      for (let k = 0; k < 3; k++) {
+        let s = cur[i * 3 + k] * 2;
+        for (const j of nb[i]) s += cur[j * 3 + k];
+        next[i * 3 + k] = s / (2 + nb[i].length);
+      }
+    }
+    cur = next;
+  }
+  return cur;
+}
+
+/** 정렬된 얼굴 − (특징값으로 변형한 얼굴) = 세부 윤곽 */
+export function residual(p: Float32Array, f: Features): Float32Array {
+  const base = alignToCanon(deform(f));
+  const d = new Float32Array(p.length);
+  for (let i = 0; i < p.length; i++) d[i] = p[i] - base[i];
+  return smoothField(d, 3);
+}
+
+export function encodeDetail(d: Float32Array): string {
+  const q = new Int8Array(d.length);
+  for (let i = 0; i < d.length; i++) q[i] = Math.max(-127, Math.min(127, Math.round(d[i] / DETAIL_STEP)));
+  let s = '';
+  for (const b of new Uint8Array(q.buffer)) s += String.fromCharCode(b);
+  return btoa(s);
+}
+
+export function decodeDetail(text: string | undefined | null): Float32Array | null {
+  if (!text) return null;
+  try {
+    const s = atob(text);
+    if (s.length !== N_VERTS * 3) return null;
+    const q = new Int8Array(s.length);
+    for (let i = 0; i < s.length; i++) q[i] = (s.charCodeAt(i) << 24) >> 24;
+    return Float32Array.from(q, (v) => v * DETAIL_STEP);
+  } catch {
+    return null;
+  }
+}
+
+/** 화면에 그릴 얼굴: 특징값 변형 + 세부 윤곽. 둘 다 과장만큼 키운다 (세부 윤곽은 원래 작아서 더 크게) */
+export function caricatureVerts(f: Features, detail: Float32Array | null, exag: number): Float32Array {
+  const v = deform(exaggerate(f, exag));
+  if (!detail) return v;
+  const k = 1 + 5 * exag;
+  for (let i = 0; i < v.length; i++) v[i] += detail[i] * k * (i % 3 === 2 ? 0.5 : 1);
+  return v;
 }

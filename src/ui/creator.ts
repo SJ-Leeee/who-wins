@@ -113,6 +113,10 @@ export function creatorScreen(done: () => void): void {
             p.label = v ? angleLabel(v.yaw, v.pitch) : '얼굴 못 찾음';
           });
           Object.assign(face.shape, scan.shape);
+          face.detail = scan.detail;
+          face.brow = scan.brow;
+          face.mouth = scan.mouth;
+          face.exag = Math.max(face.exag, 0.6);
           face.skin = scan.skin;
           face.hair = scan.hair;
           face.beard = scan.beard;
@@ -148,15 +152,26 @@ export function creatorScreen(done: () => void): void {
     const seg = <T extends string>(items: [T, string][], cur: T, pick: (v: T) => void) => h('div.seg', ...items.map(([id, label]) => h(`button${cur === id ? '.on' : ''}`, { onclick: () => pick(id) }, label)));
     const swatchRow = (list: string[], cur: string, pick: (c: string) => void) => h('div.swatches', ...list.map((c) => h(`button${cur === c ? '.on' : ''}`, { style: { background: c }, onclick: () => pick(c) })));
     const slider = (value: number, min: number, max: number, set: (v: number) => void) => h('input', { type: 'range', min: String(min * 100), max: String(max * 100), value: String(Math.round(value * 100)), oninput: (e: Event) => (set(Number((e.target as HTMLInputElement).value) / 100), refreshFace()) });
+    /** 사진에서 읽은 것 중 평균과 가장 다른 특징 (원리를 보여 주는 요약) */
+    const summary = () => {
+      const top = FEATURE_KEYS.map((k) => [k, face.shape[k]] as const)
+        .filter(([, v]) => Math.abs(v) >= 0.5)
+        .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+        .slice(0, 4)
+        .map(([k, v]) => `${FEATURE_LABEL[k][0]} ${FEATURE_LABEL[k][v > 0 ? 2 : 1]}`);
+      return h('p.hint', face.detail ? `평균 얼굴과 가장 다른 점: ${top.length ? top.join(' · ') : '두드러진 차이 없음'}. 이 차이와 눈매·턱선 같은 세부 윤곽을 과장해서 그립니다.` : '평균 얼굴에서 시작합니다. 슬라이더를 움직인 만큼 평균과 달라지고, 과장이 그 차이를 키웁니다.');
+    };
     function drawFaceControls() {
       const redraw = () => (drawFaceControls(), refreshFace());
       faceBox.replaceChildren(
+        summary(),
         h('div.field', h('label', '캐리커처 과장'), slider(face.exag, 0, 1, (v) => (face.exag = v))),
         h('div.field', h('label', '피부색'), swatchRow(SKIN_TONES, face.skin, (c) => ((face.skin = c), redraw(), rebuild()))),
         h('div.field', h('label', '머리 모양'), seg(HAIR, face.hairStyle, (v) => ((face.hairStyle = v), redraw()))),
         h('div.field', h('label', '머리 색'), swatchRow(HAIR_COLORS, face.hair, (c) => ((face.hair = c), redraw()))),
         h('div.field', h('label', '수염'), seg(BEARDS, face.beard, (v) => ((face.beard = v), redraw()))),
         h('div.field', h('label', '눈썹 굵기'), slider(face.brow, 0, 1, (v) => (face.brow = v))),
+        h('div.field', h('label', '입 벌림 (웃는 입)'), slider(face.mouth ?? 0, 0, 1, (v) => (face.mouth = v))),
         h('label', { style: { fontSize: '12px', color: 'var(--dim)', fontWeight: '700' } }, '얼굴 특징 (가운데 = 평균)'),
         ...FEATURE_KEYS.map((k: FeatureKey) => {
           const [name, lo, hi] = FEATURE_LABEL[k];
@@ -164,8 +179,8 @@ export function creatorScreen(done: () => void): void {
         }),
         h(
           'div.seg',
-          h('button', { onclick: () => (FEATURE_KEYS.forEach((k) => (face.shape[k] = Math.round((Math.random() * 2 - 1) * 1.6 * 100) / 100)), redraw()) }, '무작위'),
-          h('button', { onclick: () => (FEATURE_KEYS.forEach((k) => (face.shape[k] = 0)), redraw()) }, '평균으로'),
+          h('button', { onclick: () => (FEATURE_KEYS.forEach((k) => (face.shape[k] = Math.round((Math.random() * 2 - 1) * 1.6 * 100) / 100)), delete face.detail, (face.mouth = 0), redraw()) }, '무작위'),
+          h('button', { onclick: () => (FEATURE_KEYS.forEach((k) => (face.shape[k] = 0)), delete face.detail, (face.mouth = 0), redraw()) }, '평균으로'),
         ),
       );
     }

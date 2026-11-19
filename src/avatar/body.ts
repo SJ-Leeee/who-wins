@@ -289,6 +289,22 @@ export function buildBody(rig: Rig, girth: number): BodyMesh {
     geometry.setIndex(index);
     geometry.computeVertexNormals();
   }
+  // 법선 다듬기: 표면 추출로 생긴 잔떨림이 툰 셰이딩 단계에서 얼룩으로 보이지 않게, 이웃 법선과 세 번 평균 낸다
+  const nrm = geometry.attributes.normal as THREE.BufferAttribute;
+  for (let pass = 0; pass < 3; pass++) {
+    const prev = (nrm.array as Float32Array).slice();
+    for (let v = 0; v < count; v++) {
+      let x = prev[v * 3] * 2, y = prev[v * 3 + 1] * 2, z = prev[v * 3 + 2] * 2;
+      for (const u of neighbors[v]) {
+        x += prev[u * 3];
+        y += prev[u * 3 + 1];
+        z += prev[u * 3 + 2];
+      }
+      const l = Math.hypot(x, y, z) || 1;
+      nrm.setXYZ(v, x / l, y / l, z / l);
+    }
+  }
+  nrm.needsUpdate = true;
   const built = { geometry, region };
   cache.set(key, built);
   return built;

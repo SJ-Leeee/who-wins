@@ -6,7 +6,7 @@ import { outlineMaterial, toonGradient } from '../avatar/toon';
 import type { FaceData, HairStyle } from '../character/types';
 import { CANON_TRI, CANON_UV } from './canonical';
 import { drawFace } from './draw';
-import { deform, exaggerate, neutralFeatures } from './features';
+import { caricatureVerts, decodeDetail, neutralFeatures } from './features';
 import { N_VERTS } from './fit';
 import { buildHair } from './hair';
 import { boundaryLoop } from './topology';
@@ -45,7 +45,7 @@ function slerpDir(a: THREE.Vector3, b: THREE.Vector3, t: number, out: THREE.Vect
 
 export function buildHead(input: FaceData | null): Head {
   const face = input ?? DEFAULT_FACE;
-  const verts = deform(exaggerate(face.shape, face.exag));
+  const verts = caricatureVerts(face.shape, decodeDetail(face.detail), face.exag);
   const skin = face.skin;
   const hairStyle: HairStyle = face.hairStyle;
   const loop = boundaryLoop();

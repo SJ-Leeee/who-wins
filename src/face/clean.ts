@@ -1,6 +1,6 @@
 // 밖에서 온 얼굴 데이터(저장소, PvP 상대) 검증. 값의 범위·형식을 강제하고, 예전 형식은 변환한다
 import type { Beard, FaceData, HairStyle } from '../character/types';
-import { FEATURE_KEYS, FEATURE_LIMIT, measure, neutralFeatures } from './features';
+import { decodeDetail, FEATURE_KEYS, FEATURE_LIMIT, measure, neutralFeatures } from './features';
 import { decodeVerts } from './fit';
 
 const COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -20,8 +20,10 @@ export function cleanFace(f: any): FaceData | null {
   } else return null;
   return {
     shape,
+    ...(typeof f.detail === 'string' && f.detail.length < 2000 && decodeDetail(f.detail) ? { detail: f.detail } : {}),
     exag: num(f.exag, 0, 1, 0.5),
     brow: num(f.brow, 0, 1, 0.5),
+    mouth: num(f.mouth, 0, 1, 0),
     beard: BEARD.includes(f.beard) ? f.beard : 'none',
     skin: COLOR.test(f.skin) ? f.skin : '#e3ae87',
     hair: COLOR.test(f.hair) ? f.hair : '#2c1e17',
