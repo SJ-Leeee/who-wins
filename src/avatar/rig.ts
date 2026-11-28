@@ -145,7 +145,10 @@ export function loadRig(onProgress?: (done: number, total: number) => void): Pro
     onProgress?.(0, CLIP_NAMES.length);
     await Promise.all(
       CLIP_NAMES.map(async (name) => {
-        loaded[name] = await loader.loadAsync(`${DIR}${name}.fbx`);
+        // 동작 파일(Mixamo)은 약관상 레포에 없다. 받는 방법은 README "동작 파일 준비"
+        loaded[name] = await loader.loadAsync(`${DIR}${name}.fbx`).catch(() => {
+          throw new Error(`동작 파일 public/anim/${name}.fbx 이 없습니다. README 의 "동작 파일 준비"를 보세요.`);
+        });
         const clip = loaded[name].animations[0];
         clip.name = name;
         clips[name] = clip;

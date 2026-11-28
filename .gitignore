@@ -3,3 +3,6 @@ dist
 .env*
 .DS_Store
 .omc
+
+# Mixamo 동작 파일: 약관상 재배포 불가라 레포에 넣지 않는다 (README 참고)
+public/anim/

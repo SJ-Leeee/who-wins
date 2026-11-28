@@ -11,7 +11,7 @@
 
 [젝커톤 2026](https://github.com/Gwanhun-Kim/Jackathon2026_Group5) 5조가 해커톤에서 만든 데모
 ([배포판](https://jackathon2026gwanhun.vercel.app/))를 팀원 한 명이 이어서 고도화한 레포입니다.
-원본 레포를 포크하지 않고 새로 짰으며, 원본에서는 승패 계산 규칙과 기획 수치(스탯·특수능력), 동작 클립만 가져왔습니다.
+원본 레포를 포크하지 않고 새로 짰으며, 원본에서는 승패 계산 규칙과 기획 수치(스탯·특수능력)만 가져왔습니다.
 
 원본 팀: [Gwanhun-Kim](https://github.com/Gwanhun-Kim) · [zzjiho](https://github.com/zzjiho) · [korbox](https://github.com/korbox) · [SJ-Leeee](https://github.com/SJ-Leeee)
 
@@ -39,8 +39,50 @@ npm test         # 계산·PvP 판정·얼굴 특징 테스트
 npm run build    # 타입 검사 + dist/ 생성
 ```
 
-서버가 필요 없습니다. `dist/`를 정적 호스팅(Vercel, Netlify, GitHub Pages 등)에 올리면 됩니다.
-얼굴 인식 모델과 동작 파일이 `public/`에 들어 있어 외부 CDN 없이 동작합니다.
+처음 실행하기 전에 아래 **동작 파일 준비**를 먼저 하세요. 동작 파일이 없으면 경기 화면이 열리지 않습니다.
+
+### 동작 파일 준비
+
+선수 몸과 동작은 [Adobe Mixamo](https://www.mixamo.com/)의 FBX 파일을 씁니다.
+Mixamo 약관상 파일 자체를 재배포할 수 없어서 이 레포에는 넣지 않았습니다 (`public/anim/`은 `.gitignore`).
+Mixamo에 로그인해 아래 동작을 골라 **FBX Binary, 30fps**로 받고 `public/anim/<파일 이름>.fbx`로 저장하세요.
+
+- 캐릭터는 Mixamo 기본 뼈대(`mixamorig`)를 쓰는 아무 캐릭터나 됩니다 (예: Y Bot).
+- `idle.fbx`만 **With Skin**으로, 나머지는 **Without Skin**으로 받아도 됩니다. 몸 메시는 `idle.fbx`에서 뼈대만 읽고 새로 만듭니다.
+- 동작 이름은 Mixamo 검색어 예시입니다. 비슷한 동작이면 됩니다.
+
+| 파일 | 동작 | Mixamo 검색어 예시 |
+|---|---|---|
+| `idle` | 복싱 대기 자세 | Boxing Idle |
+| `jab` | 앞손 잽 | Lead Jab |
+| `cross` | 뒷손 스트레이트 | Cross Punch |
+| `hook` | 훅 | Hook Punch |
+| `upper` | 어퍼컷 | Uppercut |
+| `body` | 몸통 치기 | Body Jab Cross |
+| `kick` | 앞차기 | Mma Kick |
+| `round` | 돌려차기 | Roundhouse Kick |
+| `block` | 막기 | Center Block |
+| `dodge` | 피하기 | Dodging |
+| `hit` | 얼굴 맞음 | Head Hit |
+| `bighit` | 크게 맞음 | Big Head Hit |
+| `bodyhit` | 몸통 맞음 | Stomach Hit |
+| `ko` | 쓰러짐 | Knocked Out |
+| `victory` | 승리 | Victory |
+| `stepF`, `stepB` | 앞·뒤 스텝 | Step Forward, Step Backward |
+| `strafeR` | 옆 스텝 | Right Strafe |
+
+### 배포
+
+서버가 필요 없습니다. 정적 호스팅(Vercel, Netlify, GitHub Pages 등)에 `dist/`를 올리면 됩니다.
+동작 파일이 레포에 없으므로 **레포를 연결해 호스팅 쪽에서 빌드하면 동작 파일이 빠집니다.**
+동작 파일을 넣은 로컬에서 빌드한 `dist/`를 그대로 올리세요.
+
+```sh
+npm run build
+npx vercel deploy dist --prod     # Vercel 예시
+```
+
+얼굴 인식 모델은 `public/mediapipe/`에 들어 있어 외부 CDN 없이 동작합니다.
 PvP 연결의 첫 만남(시그널링)에만 [PeerJS](https://peerjs.com/) 공개 서버를 씁니다.
 
 ## 구조
@@ -100,9 +142,9 @@ TypeScript · Vite · [three.js](https://threejs.org/) · [MediaPipe Tasks Visio
 
 ## 라이선스
 
-코드는 [MIT](LICENSE)입니다. 단, 아래 파일은 각 원저작자의 조건을 따르며 MIT에 포함되지 않습니다.
+코드는 [MIT](LICENSE)입니다. 단, 아래 파일은 원저작자의 조건을 따르며 MIT에 포함되지 않습니다.
+동작 파일(Mixamo)은 레포에 없고, 받아 쓰는 사람이 Mixamo 약관을 따릅니다.
 
 | 파일 | 출처 | 조건 |
 |---|---|---|
-| `public/anim/*.fbx` | [Adobe Mixamo](https://www.mixamo.com/) 동작 | Mixamo 이용 약관. 프로젝트 안에서 쓰는 것은 자유롭지만 파일 자체를 따로 재배포할 수는 없습니다. 다른 프로젝트에 쓰려면 Mixamo에서 직접 받으세요. |
 | `public/mediapipe/*`, `tools/canonical_face_model.obj` | [Google MediaPipe](https://github.com/google-ai-edge/mediapipe) | Apache License 2.0 |
